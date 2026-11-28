@@ -12,8 +12,14 @@ CONF = os.path.join(os.environ.get('APPDATA', os.path.expanduser('~')), 'HOI4Iro
 DEFAULTS = dict(keep=20, months=1, hotkey='Strg+Alt+S',
                 folder=os.path.join(os.path.expanduser('~'), 'HOI4 Ironman Backups'))
 # modifier flags and virtual-key codes for RegisterHotKey
-HOTKEYS = {'Strg+Alt+S': (0x3, 0x53), 'Strg+Shift+S': (0x6, 0x53), 'Strg+Alt+B': (0x3, 0x42),
-           'F9': (0, 0x78), 'F10': (0, 0x79), 'F11': (0, 0x7A)}
+MODS = {'Strg': 0x2, 'Alt': 0x1, 'Shift': 0x4, 'Win': 0x8}
+KEYS = {**{chr(c): c for c in range(0x30, 0x3A)}, **{chr(c): c for c in range(0x41, 0x5B)},
+        **{f'F{i}': 0x6F + i for i in range(1, 25)}, **{f'Num {i}': 0x60 + i for i in range(10)},
+        'Leertaste': 0x20, 'Bild auf': 0x21, 'Bild ab': 0x22, 'Ende': 0x23, 'Pos1': 0x24,
+        'Einfg': 0x2D, 'Entf': 0x2E, 'Pause': 0x13, 'Druck': 0x2C, 'Rollen': 0x91}
+KEY_NAMES = {v: k for k, v in KEYS.items()}
+MODIFIER_VKS = (0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
+RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
 MARK = ' - markiert'
 POLL = 3  # seconds between folder scans
 DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # HOI4 has no leap years
@@ -82,6 +88,53 @@ def save_dirs():
 def key(path):
     """Same file, same key, however the path is spelled."""
     return os.path.normcase(os.path.abspath(path))
+
+
+def parse_hotkey(name):
+    """'Strg+Alt+S' -> (modifier flags, virtual-key code), or None if invalid."""
+    *mods, k = name.split('+')
+    if k not in KEYS or any(m not in MODS for m in mods):
+        return None
+    return sum(MODS[m] for m in set(mods)), KEYS[k]
+
+
+def hotkey_name(mods, vk):
+    return '+'.join([m for m, f in MODS.items() if mods & f] + [KEY_NAMES[vk]])
+
+
+def hotkey_problem(mods, vk):
+    """Why a combination can't be used, or None."""
+    if vk not in KEY_NAMES:
+        return 'Diese Taste geht leider nicht. Bitte einen Buchstaben, eine Zahl oder F1–F24 verwenden.'
+    if not 0x70 <= vk <= 0x87 and not mods & 0xB:  # a letter alone would block typing everywhere
+        return 'Buchstaben, Zahlen und ähnliche Tasten brauchen zusätzlich Strg, Alt oder Win.'
+    return None
+
+
+def autostart_cmd():
+    if getattr(sys, 'frozen', False):
+        return f'"{sys.executable}" --minimized'
+    pyw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+    return f'"{pyw}" "{os.path.abspath(sys.argv[0])}" --minimized'
+
+
+def get_autostart():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return winreg.QueryValueEx(k, APP)[0]
+    except OSError:
+        return None
+
+
+def set_autostart(on):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, APP, 0, winreg.REG_SZ, autostart_cmd())
+        else:
+            try:
+                winreg.DeleteValue(k, APP)
+            except FileNotFoundError:
+                pass
 
 
 def game_running():
@@ -285,16 +338,16 @@ class Hotkey(threading.Thread):
         super().__init__(daemon=True)
         self.name, self.callback, self.ui = name, callback, ui
         self.tid = None
+        self.ok = False
         self.started = threading.Event()
 
     def run(self):
         u = ctypes.windll.user32
         self.tid = ctypes.windll.kernel32.GetCurrentThreadId()
-        mods, vk = HOTKEYS[self.name]
-        ok = u.RegisterHotKey(None, 1, mods | 0x4000, vk)  # MOD_NOREPEAT
+        mods, vk = parse_hotkey(self.name)
+        self.ok = bool(u.RegisterHotKey(None, 1, mods | 0x4000, vk))  # MOD_NOREPEAT
         self.started.set()
-        if not ok:
-            self.ui.put(('log', f'Tastenkombination {self.name} ist schon belegt. Bitte in den Einstellungen eine andere wählen.'))
+        if not self.ok:
             return
         msg = wintypes.MSG()
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
@@ -317,7 +370,7 @@ def load_conf():
             conf.update(json.load(f))
     except (OSError, ValueError):
         pass
-    if conf['hotkey'] not in HOTKEYS:
+    if not parse_hotkey(conf['hotkey']):
         conf['hotkey'] = DEFAULTS['hotkey']
     return conf
 
@@ -329,7 +382,7 @@ def save_conf(conf):
 
 
 class App:
-    def __init__(self):
+    def __init__(self, minimized=False):
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
@@ -347,6 +400,11 @@ class App:
         top = ttk.Frame(r, padding=(8, 8, 8, 0)); top.pack(fill='x')
         self.status = ttk.Label(top); self.status.pack(side='left')
         ttk.Button(top, text='Einstellungen', command=self.settings).pack(side='right')
+        if get_autostart() and get_autostart() != autostart_cmd():
+            set_autostart(True)  # the program was moved: point the entry to the new place
+        self.autostart = tk.BooleanVar(value=bool(get_autostart()))
+        ttk.Checkbutton(top, text='Mit Windows starten', variable=self.autostart,
+                        command=lambda: set_autostart(self.autostart.get())).pack(side='right', padx=(0, 10))
         ttk.Button(top, text='HOI4 starten', command=lambda: os.startfile(f'steam://rungameid/{STEAM_ID}')).pack(side='right', padx=6)
 
         pane = ttk.PanedWindow(r, orient='horizontal'); pane.pack(fill='both', expand=True, padx=8, pady=8)
@@ -396,16 +454,27 @@ class App:
         self.worker.start()
         self.refresh()
         r.after(300, self.pump)
+        if minimized:
+            r.iconify()
 
     # -- helpers
-    def start_hotkey(self):
+    def stop_hotkey(self):
         if self.hotkey:
             self.hotkey.stop()
+            self.hotkey = None
+
+    def start_hotkey(self):
+        self.stop_hotkey()
         self.hotkey = Hotkey(self.conf['hotkey'], lambda: self.worker.jobs.put(('hotkey',)), self.ui)
         self.hotkey.start()
-        dirs = len(self.worker.dirs)
-        self.status.config(text=f'Überwacht {dirs} Spielstand-Ordner  ·  alle {self.conf["months"]} Ingame-Monat(e)  ·  '
-                                f'{self.conf["keep"]} Stände je Spiel  ·  {self.conf["hotkey"]} = aktuellen Stand markiert sichern')
+        self.hotkey.started.wait(2)
+        hk = self.conf['hotkey'] if self.hotkey.ok else f'⚠ {self.conf["hotkey"]} ist belegt'
+        self.status.config(text=f'Überwacht {len(self.worker.dirs)} Spielstand-Ordner  ·  alle {self.conf["months"]} Ingame-Monat(e)  ·  '
+                                f'{self.conf["keep"]} Stände je Spiel  ·  {hk} = aktuellen Stand markiert sichern')
+        if not self.hotkey.ok:
+            from tkinter import messagebox
+            messagebox.showwarning(APP, f'Die Tastenkombination {self.conf["hotkey"]} benutzt schon ein anderes Programm.\n\n'
+                                        'Bitte unter Einstellungen eine andere wählen.')
 
     def pump(self):
         try:
@@ -555,9 +624,39 @@ class App:
         f = ttk.Frame(w, padding=12); f.pack()
         keep = tk.IntVar(value=self.conf['keep']); months = tk.IntVar(value=self.conf['months'])
         folder = tk.StringVar(value=self.conf['folder']); hk = tk.StringVar(value=self.conf['hotkey'])
+        self.stop_hotkey()  # otherwise the current combination never reaches this window
+        w.bind('<Destroy>', lambda e: e.widget is w and self.start_hotkey())
+        kf = ttk.Frame(f)
+        ttk.Label(kf, textvariable=hk, width=18, relief='sunken', padding=(4, 1)).pack(side='left')
+        rec = ttk.Button(kf, text='Ändern …')
+        rec.pack(side='left', padx=4)
+        user32 = ctypes.windll.user32
+
+        def on_key(e):
+            vk = e.keycode  # on Windows, Tk reports the virtual-key code
+            if vk in MODIFIER_VKS:
+                return  # only a modifier so far, wait for the real key
+            w.unbind('<KeyPress>')
+            rec.config(text='Ändern …', state='normal')
+            if vk == 0x1B:  # Esc
+                return 'break'
+            mods = sum(flag for vks, flag in (((0x11,), 0x2), ((0x12,), 0x1), ((0x10,), 0x4), ((0x5B, 0x5C), 0x8))
+                       if any(user32.GetAsyncKeyState(v) & 0x8000 for v in vks))
+            problem = hotkey_problem(mods, vk)
+            if problem:
+                messagebox.showwarning(APP, problem, parent=w)
+            else:
+                hk.set(hotkey_name(mods, vk))
+            return 'break'
+
+        def record():
+            rec.config(text='Tasten jetzt drücken … (Esc = abbrechen)', state='disabled')
+            w.focus_force()
+            w.bind('<KeyPress>', on_key)
+        rec.config(command=record)
         rows = [('Stände je Spiel (markierte zählen nicht):', ttk.Spinbox(f, from_=1, to=500, textvariable=keep, width=8)),
                 ('Abstand in Ingame-Monaten (0 = jede Speicherung):', ttk.Spinbox(f, from_=0, to=24, textvariable=months, width=8)),
-                ('Tastenkombination:', ttk.Combobox(f, values=list(HOTKEYS), textvariable=hk, state='readonly', width=14))]
+                ('Tastenkombination zum markierten Sichern:', kf)]
         for i, (t, wid) in enumerate(rows):
             ttk.Label(f, text=t).grid(row=i, column=0, sticky='w', pady=3); wid.grid(row=i, column=1, sticky='w', pady=3)
         ttk.Label(f, text='Backup-Ordner:').grid(row=3, column=0, sticky='w', pady=3)
@@ -577,8 +676,7 @@ class App:
             self.conf = dict(self.conf, keep=k, months=m, folder=folder.get().strip() or DEFAULTS['folder'], hotkey=hk.get())
             save_conf(self.conf)
             self.worker.jobs.put(('configure', dict(self.conf)))
-            self.start_hotkey()
-            w.destroy()
+            w.destroy()  # closing the window restarts the hotkey with the new combination
         b = ttk.Frame(f); b.grid(row=6, column=0, columnspan=2, sticky='e', pady=(12, 0))
         ttk.Button(b, text='Abbrechen', command=w.destroy).pack(side='right')
         ttk.Button(b, text='Speichern', command=ok).pack(side='right', padx=6)
@@ -625,6 +723,12 @@ def selftest():
         assert Store.source(game) == os.path.abspath(save)
         binsave(os.path.join(t, 'normal.hoi4'), hours(1936, 1, 1, 12), ironman=False)
         assert read_info(os.path.join(t, 'normal.hoi4')).ironman is False
+    for name in ('Strg+Alt+S', 'F9', 'Strg+Shift+Num 5', 'Win+Pos1', 'Alt+F12'):
+        assert hotkey_name(*parse_hotkey(name)) == name, name
+    assert parse_hotkey('Strg+Ä') is None and parse_hotkey('Hyper+S') is None
+    assert hotkey_problem(0, 0x53) and hotkey_problem(0x4, 0x53) and not hotkey_problem(0, 0x78)
+    assert not hotkey_problem(0x3, 0x53) and hotkey_problem(0x2, 0xBA)
+    assert autostart_cmd().endswith('--minimized')
     print('Selbsttest ok')
 
 
@@ -636,4 +740,12 @@ if __name__ == '__main__':
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text on scaled displays
         except OSError:
             pass
-        App().run()
+        # only one copy (autostart + double-click): a second start brings the running window to the front
+        ctypes.windll.kernel32.CreateMutexW(None, False, 'HOI4IronmanSaver_single')
+        if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            hwnd = ctypes.windll.user32.FindWindowW(None, APP)
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+            sys.exit()
+        App(minimized='--minimized' in sys.argv).run()
