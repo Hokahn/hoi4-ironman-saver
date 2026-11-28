@@ -2,7 +2,7 @@
 
 Start without arguments for the GUI, with --test for the self-check.
 """
-import os, sys, re, json, time, queue, shutil, filecmp, struct, threading, subprocess, ctypes, winreg, winsound
+import os, sys, re, json, time, queue, shutil, filecmp, struct, threading, ctypes, winreg, winsound
 from collections import namedtuple
 from ctypes import wintypes
 
@@ -25,9 +25,8 @@ POLL = 3          # seconds between folder scans while HOI4 runs
 GAME_CHECK = 60   # seconds between checks whether HOI4 runs
 AFTER_GAME = 150  # keep scanning this long after the last time HOI4 was seen (exit save)
 DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # HOI4 has no leap years
-NO_WINDOW = 0x08000000
 
-Info = namedtuple('Info', 'country date ironman')            # date = (year, month, day, hour)
+Info = namedtuple('Info', 'country date ironman version')    # date = (year, month, day, hour)
 Backup = namedtuple('Backup', 'path info mtime size marked')
 
 
@@ -43,7 +42,8 @@ def read_info(path):
         t = head.decode('latin-1')
         d = re.search(r'date="(\d+)\.(\d+)\.(\d+)\.(\d+)"', t)
         p = re.search(r'player="(\w+)"', t)
-        return Info(p.group(1) if p else '?', tuple(map(int, d.groups())), False) if d else None
+        v = re.search(r'version="([^"]*)"', t)
+        return Info(p.group(1) if p else '?', tuple(map(int, d.groups())), False, v.group(1) if v else '') if d else None
     if head.startswith(b'HOI4bin'):
         # binary tokens: id, '=', type, value.  date (0x284a) is an int32 of hours since 1.1.-5000
         i = head.find(b'\x4a\x28\x01\x00\x0c\x00')
@@ -54,11 +54,25 @@ def read_info(path):
         month = 0
         while day >= DAYS[month]:
             day -= DAYS[month]; month += 1
-        p = head.find(b'\x35\x2a\x01\x00\x0f\x00')  # player tag
-        country = head[p + 8:p + 8 + struct.unpack_from('<H', head, p + 6)[0]].decode('latin-1') if p >= 0 else '?'
         ironman = b'\x13\x2d\x01\x00\x0f\x00' in head  # only Ironman saves carry their own file name here
-        return Info(country, (year - 5000, month + 1, day + 1, hour + 1), ironman)
+        return Info(bin_str(head, b'\x35\x2a') or '?', (year - 5000, month + 1, day + 1, hour + 1), ironman,
+                    bin_str(head, b'\xee\x00') or '')  # 0x2a35 player tag, 0x00ee game version
     return None
+
+
+def bin_str(head, token):
+    """Value of the first `token = "string"` in a binary save header, or None."""
+    i = head.find(token + b'\x01\x00\x0f\x00')
+    if i < 0 or i + 8 > len(head):
+        return None
+    n = struct.unpack_from('<H', head, i + 6)[0]
+    return head[i + 8:i + 8 + n].decode('latin-1')
+
+
+def fmt_version(v):
+    """'Musketeer v1.17.5.2.ef5d (cdcd)' -> '1.17.5 Musketeer'."""
+    m = re.match(r'(.*?)\s*v(\d+\.\d+(?:\.\d+)?)', v or '')
+    return f'{m.group(2)} {m.group(1)}'.strip() if m else (v or '?')
 
 
 def fmt_date(d):
@@ -139,10 +153,34 @@ def set_autostart(on):
                 pass
 
 
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [('dwSize', wintypes.DWORD), ('cntUsage', wintypes.DWORD), ('th32ProcessID', wintypes.DWORD),
+                ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wintypes.DWORD), ('cntThreads', wintypes.DWORD),
+                ('th32ParentProcessID', wintypes.DWORD), ('pcPriClassBase', ctypes.c_long), ('dwFlags', wintypes.DWORD),
+                ('szExeFile', ctypes.c_wchar * 260)]
+
+
+def process_running(exe):
+    """Is a process with this file name running?  Reads the process list directly (no tasklist, no text parsing)."""
+    k = ctypes.windll.kernel32
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        raise OSError('Prozessliste nicht lesbar')
+    e = PROCESSENTRY32W(); e.dwSize = ctypes.sizeof(e)
+    try:
+        ok = k.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            if e.szExeFile.lower() == exe.lower():
+                return True
+            ok = k.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k.CloseHandle(snap)
+    return False
+
+
 def game_running():
-    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq hoi4.exe', '/NH'], capture_output=True,
-                         text=True, creationflags=NO_WINDOW).stdout
-    return 'hoi4.exe' in out.lower()
+    return process_running('hoi4.exe')
 
 
 # ------------------------------------------------------------------ backup store
@@ -248,9 +286,14 @@ class Worker(threading.Thread):
         while True:
             now = time.time()
             if now >= self.next_check:  # cheap: one process check per minute while idle
-                if game_running():
-                    self.active_until = now + AFTER_GAME  # keep watching for the save written on exit
                 self.next_check = now + GAME_CHECK
+                try:
+                    running = game_running()
+                except Exception as ex:  # never let the check stop the watcher: then simply keep watching
+                    self.log(f'Spielprüfung fehlgeschlagen ({ex}), überwache sicherheitshalber.')
+                    running = True
+                if running:
+                    self.active_until = now + AFTER_GAME  # keep watching for the save written on exit
             active = now < self.active_until
             if active != self.active:
                 self.active = active
@@ -435,8 +478,9 @@ class App:
 
         left = ttk.Frame(pane); pane.add(left, weight=2)
         ttk.Label(left, text='Spiele', font=('Segoe UI', 11, 'bold')).pack(anchor='w')
-        self.games = ttk.Treeview(left, columns=('land', 'stand', 'n'), selectmode='browse')
-        for c, t, w in (('#0', 'Spiel', 200), ('land', 'Land', 50), ('stand', 'Neuester Stand', 120), ('n', 'Stände', 50)):
+        self.games = ttk.Treeview(left, columns=('land', 'stand', 'ver', 'n'), selectmode='browse')
+        for c, t, w in (('#0', 'Spiel', 190), ('land', 'Land', 45), ('stand', 'Neuester Stand', 115),
+                        ('ver', 'Spielversion', 125), ('n', 'Stände', 50)):
             self.games.heading(c, text=t, anchor='w'); self.games.column(c, width=w, anchor='w', stretch=c == '#0')
         self.games.pack(fill='both', expand=True)
         self.games.bind('<<TreeviewSelect>>', lambda e: self.show_game())
@@ -456,8 +500,9 @@ class App:
         self.line.bind('<Button-1>', self.timeline_click)
         self.line.bind('<Configure>', lambda e: self.draw_timeline())
 
-        self.saves = ttk.Treeview(right, columns=('mark', 'datum', 'zeit', 'mb'), show='headings', selectmode='browse')
-        for c, t, w in (('mark', '★', 30), ('datum', 'Ingame-Datum', 150), ('zeit', 'Gespeichert am', 150), ('mb', 'Grösse', 80)):
+        self.saves = ttk.Treeview(right, columns=('mark', 'datum', 'zeit', 'ver', 'mb'), show='headings', selectmode='browse')
+        for c, t, w in (('mark', '★', 30), ('datum', 'Ingame-Datum', 140), ('zeit', 'Gespeichert am', 140),
+                        ('ver', 'Spielversion', 150), ('mb', 'Grösse', 70)):
             self.saves.heading(c, text=t, anchor='w'); self.saves.column(c, width=w, anchor='w', stretch=c == 'zeit')
         self.saves.tag_configure('marked', background='#fff4c2')
         self.saves.pack(fill='both', expand=True)
@@ -527,7 +572,8 @@ class App:
             bs = Store.backups(g)
             newest = bs[0].info if bs and bs[0].info else None
             self.games.insert('', 'end', iid=g, text=os.path.basename(g),
-                              values=(newest.country if newest else '', fmt_date(newest.date) if newest else '', len(bs)))
+                              values=(newest.country if newest else '', fmt_date(newest.date) if newest else '',
+                                      fmt_version(newest.version) if newest else '', len(bs)))
         kids = self.games.get_children()
         keep = sel[0] if sel and sel[0] in kids else (kids[0] if kids else None)
         if keep:
@@ -545,7 +591,8 @@ class App:
         out = []
         for b in self.backups:
             d = b.info.date if b.info else None
-            text = f'{os.path.basename(b.path)} {fmt_date(d)} {time.strftime("%d.%m.%Y %H:%M", time.localtime(b.mtime))}'.lower()
+            ver = fmt_version(b.info.version) if b.info else ''
+            text = f'{os.path.basename(b.path)} {fmt_date(d)} {time.strftime("%d.%m.%Y %H:%M", time.localtime(b.mtime))} {ver}'.lower()
             if (not self.only_marked.get() or b.marked) and (not q or q in text):
                 out.append(b)
         return out
@@ -556,7 +603,8 @@ class App:
         for b in self.visible():
             self.saves.insert('', 'end', iid=b.path, tags=('marked',) if b.marked else (),
                               values=('★' if b.marked else '', fmt_date(b.info.date if b.info else None),
-                                      time.strftime('%d.%m.%Y %H:%M', time.localtime(b.mtime)), f'{b.size / 1e6:.0f} MB'))
+                                      time.strftime('%d.%m.%Y %H:%M', time.localtime(b.mtime)),
+                                      fmt_version(b.info.version) if b.info else '?', f'{b.size / 1e6:.0f} MB'))
         if sel and self.saves.exists(sel[0]):
             self.saves.selection_set(sel[0])
         self.draw_timeline()
@@ -718,7 +766,9 @@ class App:
 def selftest():
     import tempfile
     def binsave(path, hours, ironman=True):
-        head = b'HOI4bin' + b'\x35\x2a\x01\x00\x0f\x00\x03\x00GER' + b'\x4a\x28\x01\x00\x0c\x00' + struct.pack('<i', hours)
+        ver = b'Musketeer v1.17.5.2.ef5d (cdcd)'
+        head = (b'HOI4bin' + b'\x35\x2a\x01\x00\x0f\x00\x03\x00GER' + b'\x4a\x28\x01\x00\x0c\x00' + struct.pack('<i', hours)
+                + b'\xee\x00\x01\x00\x0f\x00' + struct.pack('<H', len(ver)) + ver)
         if ironman:
             head += b'\x13\x2d\x01\x00\x0f\x00\x04\x00test'
         with open(path, 'wb') as f:
@@ -742,7 +792,8 @@ def selftest():
             binsave(save, hours(1936, mo, 1, 12))
             os.utime(save, (1e9 + i * 100, 1e9 + i * 100))
             info = read_info(save)
-            assert info == Info('GER', (1936, mo, 1, 12), True), info
+            assert info == Info('GER', (1936, mo, 1, 12), True, 'Musketeer v1.17.5.2.ef5d (cdcd)'), info
+            assert fmt_version(info.version) == '1.17.5 Musketeer'
             p = store.add(save, info, marked=(mo == 2))
         game = store.games()[0]
         bs = Store.backups(game)
@@ -758,6 +809,8 @@ def selftest():
     assert hotkey_problem(0, 0x53) and hotkey_problem(0x4, 0x53) and not hotkey_problem(0, 0x78)
     assert not hotkey_problem(0x3, 0x53) and hotkey_problem(0x2, 0xBA)
     assert autostart_cmd().endswith('--minimized')
+    assert process_running(os.path.basename(sys.executable)) and not process_running('gibt-es-nicht.exe')
+    assert game_running() in (True, False)
     print('Selbsttest ok')
 
 

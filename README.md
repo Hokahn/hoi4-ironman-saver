@@ -7,7 +7,7 @@ Sichert die Ironman-Spielstände von Hearts of Iron IV automatisch, zeigt sie ü
 ## Benutzung
 
 1. `HOI4IronmanSaver.exe` starten, **bevor** du HOI4 spielst, und offen lassen (minimieren genügt). Einfacher: Haken bei **Mit Windows starten** setzen, dann läuft es ab der Anmeldung minimiert mit.
-2. Links stehen deine Ironman-Spiele, ein Ordner pro Spiel. Rechts die Stände des gewählten Spiels, oben als Zeitleiste über die Ingame-Jahre.
+2. Links stehen deine Ironman-Spiele, ein Ordner pro Spiel, mit Land, neuestem Stand und der Spielversion, mit der gespeichert wurde. Rechts die Stände des gewählten Spiels, oben als Zeitleiste über die Ingame-Jahre.
 3. Stand auswählen, dann **Laden und HOI4 starten** (oder Doppelklick). HOI4 muss dafür beendet sein. Der aktuelle Stand wird vorher noch gesichert.
 4. **Strg+Alt+S** (auch mitten im Spiel): Der zuletzt gespeicherte Ironman-Stand wird kopiert und mit ★ markiert. Ein kurzer Ton bestätigt es.
 
