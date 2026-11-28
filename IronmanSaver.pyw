@@ -859,10 +859,11 @@ class App:
         self.games = ttk.Treeview(left, columns=('land', 'stand', 'zeit', 'ver', 'n'), selectmode='browse')
         for c, t, w in (('#0', 'Spiel', 165), ('land', 'Land', 40), ('stand', 'Neuester Stand', 105),
                         ('zeit', 'Zuletzt gespeichert', 118), ('ver', 'Spielversion', 112), ('n', 'Stände', 45)):
-            self.games.heading(c, text=t, anchor='w'); self.games.column(c, width=w, anchor='w', stretch=c == '#0')
+            self.games.heading(c, text=t, anchor='w')
+            self.games.column(c, width=w, minwidth=30, anchor='w', stretch=True)  # all shrink together in a small window
         self.games.pack(fill='both', expand=True)
         self.games.bind('<<TreeviewSelect>>', lambda e: self.show_game())
-        gb = ttk.Frame(left); gb.pack(fill='x', pady=(6, 0))
+        gb = ttk.Frame(left); gb.pack(side='bottom', fill='x', pady=(6, 0), before=self.games)  # buttons keep their space
         self.show_archived = tk.BooleanVar()
         ttk.Checkbutton(gb, text='Archivierte zeigen', variable=self.show_archived, command=self.refresh).pack(side='left')
         ttk.Button(gb, text='Spiel entfernen', command=self.forget_game).pack(side='right')
@@ -871,13 +872,14 @@ class App:
 
         right = ttk.Frame(pane); pane.add(right, weight=5)
         bar = ttk.Frame(right); bar.pack(fill='x')
-        self.title = ttk.Label(bar, text='Stände', font=('Segoe UI', 11, 'bold')); self.title.pack(side='left')
+        self.title = ttk.Label(bar, text='Stände', font=('Segoe UI', 11, 'bold'))
         self.only_marked = tk.BooleanVar()
         ttk.Checkbutton(bar, text='nur ★', variable=self.only_marked, command=self.fill_saves).pack(side='right')
         self.search = tk.StringVar()
         self.search.trace_add('write', lambda *a: self.fill_saves())
         ttk.Entry(bar, textvariable=self.search, width=22).pack(side='right', padx=6)
         ttk.Label(bar, text='Suche (Jahr, Datum, Notiz):').pack(side='right')
+        self.title.pack(side='left')  # packed last: if space is short, the title gets cut, not the search
         self.warn = ttk.Label(right, style='Warn.TLabel'); self.warn.pack(anchor='w')
 
         self.line = tk.Canvas(right, height=74, highlightthickness=1)
@@ -895,15 +897,15 @@ class App:
         self.saves.bind('<<TreeviewSelect>>', lambda e: self.draw_timeline())
         self.saves.bind('<Double-1>', lambda e: self.load(True))
 
-        btn = ttk.Frame(right); btn.pack(fill='x', pady=(6, 0))
-        ttk.Button(btn, text='▶  Laden und HOI4 starten', command=lambda: self.load(True)).pack(side='left')
+        btn = ttk.Frame(right); btn.pack(side='bottom', fill='x', pady=(6, 0), before=self.saves)
+        ttk.Button(btn, text='▶  Laden + starten', command=lambda: self.load(True)).pack(side='left')
         ttk.Button(btn, text='Nur laden', command=lambda: self.load(False)).pack(side='left', padx=6)
         ttk.Button(btn, text='★ Markieren', command=self.toggle_mark).pack(side='left')
         ttk.Button(btn, text='Notiz …', command=self.edit_note).pack(side='left', padx=6)
         ttk.Button(btn, text='Löschen', command=self.delete).pack(side='left')
-        ttk.Button(btn, text='Ordner öffnen', command=self.open_folder).pack(side='right')
+        ttk.Button(btn, text='Ordner', command=self.open_folder).pack(side='right')
 
-        bottom = ttk.Frame(r, padding=(8, 0, 8, 6)); bottom.pack(fill='x')
+        bottom = ttk.Frame(r, padding=(8, 0, 8, 6)); bottom.pack(side='bottom', fill='x', before=pane)
         self.state = ttk.Label(bottom, style='Muted.TLabel'); self.state.pack(side='right')
         self.space = ttk.Label(bottom, style='Muted.TLabel'); self.space.pack(side='right', padx=20)
         self.logline = ttk.Label(bottom, style='Muted.TLabel'); self.logline.pack(side='left')
@@ -920,6 +922,7 @@ class App:
         self.refresh()
         r.after(500, self.pump)
         r.after(50, lambda: self.style_window(r))  # the window frame exists only once it is shown
+        r.after(100, lambda: pane.sashpos(0, int(pane.winfo_width() * 0.45)))  # the saves side needs room for its buttons
         if minimized:
             r.withdraw() if self.to_tray() else r.iconify()
 
