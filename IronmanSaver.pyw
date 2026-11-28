@@ -94,6 +94,12 @@ def version_mismatch(save_version, installed):
     return bool(a and b and a != b)
 
 
+def is_save(name):
+    """A finished save.  HOI4 first writes '<name>_temp.hoi4' and renames it when done: skip that."""
+    stem, ext = os.path.splitext(name.lower())
+    return ext == '.hoi4' and not stem.endswith(('_temp', '_tmp', '.tmp', '.temp'))
+
+
 def name_match(path, words):
     """Does the file name contain one of the comma-separated words (case does not matter)?"""
     name = os.path.basename(path).lower()
@@ -523,7 +529,7 @@ class Worker(threading.Thread):
             except OSError:
                 continue
             for n in names:
-                if not n.lower().endswith('.hoi4'):
+                if not is_save(n):
                     continue
                 p = os.path.join(d, n)
                 try:
@@ -554,7 +560,7 @@ class Worker(threading.Thread):
         return bool(info and info.ironman) or name_match(path, self.conf['names'])
 
     def newest_ironman(self):
-        files = [os.path.join(d, n) for d in self.dirs for n in os.listdir(d) if n.lower().endswith('.hoi4')]
+        files = [os.path.join(d, n) for d in self.dirs for n in os.listdir(d) if is_save(n)]
         for p in sorted(files, key=os.path.getmtime, reverse=True):
             info = read_info(p)
             if self.wanted(p, info):
@@ -1449,6 +1455,8 @@ def selftest():
             assert os.path.basename(q).startswith('Stand vom ') and same_content(q, odd)
             assert store.add(odd, None) == q
     globals()['recycle'] = real_recycle
+    assert is_save('Ironman China 1.hoi4') and is_save('PRC_1936_01_01_12.HOI4')
+    assert not is_save('Ironman China 1_temp.hoi4') and not is_save('x.hoi4.tmp') and not is_save('notes.txt')
     for name in ('Strg+Alt+S', 'F9', 'Strg+Shift+Num 5', 'Win+Pos1', 'Alt+F12'):
         assert hotkey_name(*parse_hotkey(name)) == name, name
     assert parse_hotkey('Strg+Ä') is None and parse_hotkey('Hyper+S') is None
