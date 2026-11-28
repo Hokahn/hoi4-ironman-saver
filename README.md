@@ -31,6 +31,7 @@ Lege den Backup-Ordner nicht in OneDrive, denn jeder Stand ist 40–120 MB gross
 - Wird nach dem Laden ein älterer Stand weitergespielt, sichert das Programm die neue Linie ab der ersten Speicherung mit.
 - Bei Cloud-Spielständen kann Steam beim Start nach einem Konflikt fragen. Wähle dann die **lokalen** Dateien.
 - Buchstaben und Zahlen gehen nur zusammen mit Strg, Alt oder Win, F-Tasten auch allein. Ist eine Kombination schon von einem anderen Programm belegt, meldet sich das Programm.
+- Im Hintergrund schont es Ressourcen: Solange HOI4 nicht läuft, schaut es nur einmal pro Minute nach, ob das Spiel gestartet wurde. Erst dann überwacht es die Spielstände, und nach dem Beenden noch 2–3 Minuten weiter, damit auch der Stand beim Beenden gesichert wird. Unten rechts im Fenster steht, ob es gerade ruht oder überwacht.
 - Das Programm läuft nur einmal. Ein zweiter Start holt das offene Fenster nach vorne.
 - Wird die .exe verschoben, passt sich der Autostart beim nächsten Start selbst an.
 - Die Einstellungen liegen in `%APPDATA%\HOI4IronmanSaver\einstellungen.json`.

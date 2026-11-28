@@ -21,7 +21,9 @@ KEY_NAMES = {v: k for k, v in KEYS.items()}
 MODIFIER_VKS = (0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
 RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
 MARK = ' - markiert'
-POLL = 3  # seconds between folder scans
+POLL = 3          # seconds between folder scans while HOI4 runs
+GAME_CHECK = 60   # seconds between checks whether HOI4 runs
+AFTER_GAME = 150  # keep scanning this long after the last time HOI4 was seen (exit save)
 DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # HOI4 has no leap years
 NO_WINDOW = 0x08000000
 
@@ -235,15 +237,29 @@ class Worker(threading.Thread):
         self.dirs = save_dirs()
         self.seen, self.pending = {}, {}
         self.store = Store(conf['folder'], conf['keep'])
+        self.next_check = 0                         # next look for hoi4.exe
+        self.active_until = time.time() + 3 * POLL  # one scan at startup, then only while HOI4 runs
+        self.active = None
 
     def log(self, msg):
         self.ui.put(('log', time.strftime('%H:%M:%S  ') + msg))
 
     def run(self):
         while True:
+            now = time.time()
+            if now >= self.next_check:  # cheap: one process check per minute while idle
+                if game_running():
+                    self.active_until = now + AFTER_GAME  # keep watching for the save written on exit
+                self.next_check = now + GAME_CHECK
+            active = now < self.active_until
+            if active != self.active:
+                self.active = active
+                self.ui.put(('state', active))
             try:
-                job = self.jobs.get(timeout=POLL)
+                job = self.jobs.get(timeout=POLL if active else max(1, self.next_check - now))
             except queue.Empty:
+                if not active:
+                    continue
                 job = ('poll',)
             try:
                 getattr(self, job[0])(*job[1:])
@@ -255,6 +271,7 @@ class Worker(threading.Thread):
         self.conf = conf
         self.store = Store(conf['folder'], conf['keep'])
         self.seen.clear()  # re-check every save against the (maybe new) folder
+        self.wake(3 * POLL)
         self.ui.put(('refresh',))
 
     def poll(self):
@@ -328,7 +345,14 @@ class Worker(threading.Thread):
         self.log(f'Geladen: {os.path.basename(target)[:-5]}  {fmt_date(info.date if info else None)}')
         self.ui.put(('refresh',))
         if start:
-            os.startfile(f'steam://rungameid/{STEAM_ID}')
+            self.start_game()
+
+    def wake(self, seconds=AFTER_GAME):
+        self.active_until = max(self.active_until, time.time() + seconds)
+
+    def start_game(self):
+        os.startfile(f'steam://rungameid/{STEAM_ID}')
+        self.wake()  # watch right away, the minute check then keeps it going
 
 
 class Hotkey(threading.Thread):
@@ -405,7 +429,7 @@ class App:
         self.autostart = tk.BooleanVar(value=bool(get_autostart()))
         ttk.Checkbutton(top, text='Mit Windows starten', variable=self.autostart,
                         command=lambda: set_autostart(self.autostart.get())).pack(side='right', padx=(0, 10))
-        ttk.Button(top, text='HOI4 starten', command=lambda: os.startfile(f'steam://rungameid/{STEAM_ID}')).pack(side='right', padx=6)
+        ttk.Button(top, text='HOI4 starten', command=lambda: self.worker.jobs.put(('start_game',))).pack(side='right', padx=6)
 
         pane = ttk.PanedWindow(r, orient='horizontal'); pane.pack(fill='both', expand=True, padx=8, pady=8)
 
@@ -447,7 +471,9 @@ class App:
         ttk.Button(btn, text='Löschen', command=self.delete).pack(side='left', padx=6)
         ttk.Button(btn, text='Ordner öffnen', command=self.open_folder).pack(side='right')
 
-        self.logline = ttk.Label(r, padding=(8, 0, 8, 6), foreground='#555'); self.logline.pack(fill='x')
+        bottom = ttk.Frame(r, padding=(8, 0, 8, 6)); bottom.pack(fill='x')
+        self.state = ttk.Label(bottom, foreground='#555'); self.state.pack(side='right')
+        self.logline = ttk.Label(bottom, foreground='#555'); self.logline.pack(side='left')
 
         self.hotkey = None
         self.start_hotkey()
@@ -480,7 +506,10 @@ class App:
         try:
             while True:
                 kind, *rest = self.ui.get_nowait()
-                if kind == 'log':
+                if kind == 'state':
+                    self.state.config(text='● Überwacht die Spielstände' if rest[0] else
+                                      '○ Ruht – schaut jede Minute, ob HOI4 läuft')
+                elif kind == 'log':
                     self.logline.config(text=rest[0])
                 elif kind == 'refresh':
                     self.refresh()
