@@ -7,7 +7,7 @@ Sichert die Ironman-Spielstände von Hearts of Iron IV automatisch, zeigt sie ü
 ## Benutzung
 
 1. `HOI4IronmanSaver.exe` starten, **bevor** du HOI4 spielst. Einfacher: Haken bei **Mit Windows starten** setzen, dann läuft es ab der Anmeldung unauffällig mit, als Symbol neben der Uhr.
-2. Links stehen deine Ironman-Spiele, ein Ordner pro Spiel, mit Land, neuestem Stand und der Spielversion, mit der gespeichert wurde. Rechts die Stände des gewählten Spiels, oben als Zeitleiste über die Ingame-Jahre.
+2. Links stehen deine Ironman-Spiele, ein Ordner pro Spiel, mit Land, neuestem Stand, wann zuletzt gespeichert wurde und der Spielversion. Das zuletzt gespielte Spiel steht oben. Bei jedem Stand steht auch, wann (Datum und Uhrzeit) HOI4 ihn erstellt hat. Rechts die Stände des gewählten Spiels, oben als Zeitleiste über die Ingame-Jahre.
 3. Stand auswählen, dann **Laden und HOI4 starten** (oder Doppelklick). HOI4 muss dafür beendet sein. Der aktuelle Stand wird vorher noch gesichert.
 4. **Strg+Alt+S** (auch mitten im Spiel): Der zuletzt gespeicherte Ironman-Stand wird kopiert und mit ★ markiert. Ein Ton und eine Windows-Benachrichtigung bestätigen es.
 
@@ -19,6 +19,12 @@ Weitere Knöpfe:
 - **Archivieren**: Blendet ein fertiges Spiel aus („Archivierte zeigen“ holt es zurück).
 - **Spiel entfernen**: Alle Stände eines Spiels kommen in den Papierkorb. Der Spielstand im Spielordner bleibt. Spielst du das Spiel wieder, wird es wieder gesichert.
 - **☾ / ☀**: Dunkle oder helle Darstellung.
+
+## So erkennt es Ironman-Stände
+
+1. An der Ironman-Kennung in der Datei, im Binär- und im Textformat (Spieleinstellung „Speicherformat“).
+2. Am Dateinamen: Jeder Spielstand, dessen Name eines der Stichworte aus den Einstellungen enthält (Standard: „ironman“), wird ebenfalls gesichert.
+3. Ändert Paradox das Dateiformat so stark, dass Datum und Land nicht mehr lesbar sind, wird ein passend benannter Stand trotzdem gesichert, dann bei jeder Speicherung und benannt nach der echten Uhrzeit.
 
 ## Spielversion
 
@@ -32,6 +38,7 @@ Ironman-Stände lassen sich meist nur mit der HOI4-Version laden, mit der sie ge
 | Abstand in Ingame-Monaten (0 = jede Speicherung) | 1 |
 | Tastenkombination: „Ändern …“ klicken und die gewünschten Tasten drücken | Strg+Alt+S |
 | Darstellung: wie Windows, hell oder dunkel | wie Windows |
+| Auch sichern, wenn der Dateiname enthält (mehrere mit Komma) | ironman |
 | Neue Stände gepackt speichern | an |
 | Beim Schliessen und Minimieren neben der Uhr weiterlaufen | an |
 | Backup-Ordner | `C:\Users\<Name>\HOI4 Ironman Backups` |

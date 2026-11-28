@@ -9,7 +9,7 @@ from ctypes import wintypes
 APP = 'HOI4 Ironman Saver'
 STEAM_ID = '394360'
 CONF = os.path.join(os.environ.get('APPDATA', os.path.expanduser('~')), 'HOI4IronmanSaver', 'einstellungen.json')
-DEFAULTS = dict(keep=20, months=1, hotkey='Strg+Alt+S', pack=True, tray=True, theme='system', tray_hint=False,
+DEFAULTS = dict(keep=20, months=1, hotkey='Strg+Alt+S', pack=True, tray=True, theme='system', tray_hint=False, names='ironman',
                 folder=os.path.join(os.path.expanduser('~'), 'HOI4 Ironman Backups'))
 THEMES = {'system': 'Wie Windows', 'hell': 'Hell', 'dunkel': 'Dunkel'}
 # modifier flags and virtual-key codes for RegisterHotKey
@@ -94,8 +94,19 @@ def version_mismatch(save_version, installed):
     return bool(a and b and a != b)
 
 
+def name_match(path, words):
+    """Does the file name contain one of the comma-separated words (case does not matter)?"""
+    name = os.path.basename(path).lower()
+    return any(w.strip().lower() in name for w in (words or '').split(',') if w.strip())
+
+
 def fmt_date(d):
     return f'{d[2]:02d}.{d[1]:02d}.{d[0]} {d[3]:02d}:00' if d else '?'
+
+
+def fmt_time(t):
+    """Real date and time a save was written by the game."""
+    return time.strftime('%d.%m.%Y %H:%M', time.localtime(t))
 
 
 def fmt_size(n):
@@ -371,8 +382,11 @@ class Store:
             # same file already backed up (content check too: a loaded state has a new time)
             if raw_size(b.path) == st.st_size and (abs(b.mtime - st.st_mtime) < 1 or same_content(b.path, save)):
                 return set_marked(b.path, True) if marked and not b.marked else b.path
-        y, m, d, h = info.date
-        base = name = f'{y:04d}-{m:02d}-{d:02d} {h:02d}h'
+        if info:
+            y, m, d, h = info.date
+            base = name = f'{y:04d}-{m:02d}-{d:02d} {h:02d}h'
+        else:  # unknown save format: name it after the real time instead of the ingame date
+            base = name = time.strftime('Stand vom %Y-%m-%d %H-%M', time.localtime(st.st_mtime))
         n = 1
         while any(os.path.exists(os.path.join(game, name + s + e)) for s in ('', MARK) for e in EXTS):
             n += 1; name = f'{base} ({n})'
@@ -527,16 +541,23 @@ class Worker(threading.Thread):
                 if self.store.ignored(p, st.st_mtime):
                     continue
                 info = read_info(p)
-                if info and info.ironman and due(info.date, self.store.last_date(self.store.folder_for(p)), self.conf['months']):
+                if not self.wanted(p, info):
+                    continue
+                # unreadable date (new save format): back up every change instead of every n months
+                if info is None or due(info.date, self.store.last_date(self.store.folder_for(p)), self.conf['months']):
                     self.store.add(p, info)
-                    self.log(f'Gesichert: {n[:-5]}  {info.country} {fmt_date(info.date)}')
+                    self.log(f'Gesichert: {n[:-5]}  ' + (f'{info.country} {fmt_date(info.date)}' if info else '(Format unbekannt)'))
                     self.ui.put(('refresh',))
+
+    def wanted(self, path, info):
+        """Ironman by the marker in the file, or by a word in the file name (works even if Paradox changes the format)."""
+        return bool(info and info.ironman) or name_match(path, self.conf['names'])
 
     def newest_ironman(self):
         files = [os.path.join(d, n) for d in self.dirs for n in os.listdir(d) if n.lower().endswith('.hoi4')]
         for p in sorted(files, key=os.path.getmtime, reverse=True):
             info = read_info(p)
-            if info and info.ironman:
+            if self.wanted(p, info):
                 return p, info
         return None, None
 
@@ -554,9 +575,9 @@ class Worker(threading.Thread):
         self.store.add(p, info, marked=True)
         self.seen[key(p)] = (b.st_mtime, b.st_size)
         winsound.MessageBeep(winsound.MB_OK)
-        name = os.path.basename(p)[:-5]
-        self.ui.put(('notify', 'Stand markiert gesichert', f'{name}: {fmt_date(info.date)}'))
-        self.log(f'Markiert gesichert: {name}  {fmt_date(info.date)}')
+        name, when = os.path.basename(p)[:-5], fmt_date(info.date if info else None)
+        self.ui.put(('notify', 'Stand markiert gesichert', f'{name}: {when}'))
+        self.log(f'Markiert gesichert: {name}  {when}')
         self.ui.put(('refresh',))
 
     def restore(self, backup, start):
@@ -564,9 +585,7 @@ class Worker(threading.Thread):
             raise RuntimeError('HOI4 läuft noch. Bitte das Spiel zuerst beenden, sonst überschreibt es den Stand wieder.')
         target = Store.source(os.path.dirname(backup))
         if os.path.exists(target):  # keep the current state too, in case loading was a mistake
-            info = read_info(target)
-            if info:
-                self.store.add(target, info)
+            self.store.add(target, read_info(target))
         copy_save(backup, target, pack=False)
         now = time.time()
         os.utime(target, (now, now))  # newer than the Steam Cloud copy, so Steam keeps this one
@@ -805,8 +824,8 @@ class App:
 
         r = self.root = tk.Tk()
         r.title(APP)
-        r.geometry('1180x680')
-        r.minsize(900, 480)
+        r.geometry('1360x700')
+        r.minsize(1100, 480)
         try:
             r.iconbitmap(default=sys.executable if getattr(sys, 'frozen', False)
                          else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icon.ico'))
@@ -831,9 +850,9 @@ class App:
 
         left = ttk.Frame(pane); pane.add(left, weight=2)
         ttk.Label(left, text='Spiele', font=('Segoe UI', 11, 'bold')).pack(anchor='w')
-        self.games = ttk.Treeview(left, columns=('land', 'stand', 'ver', 'n'), selectmode='browse')
-        for c, t, w in (('#0', 'Spiel', 160), ('land', 'Land', 42), ('stand', 'Neuester Stand', 110),
-                        ('ver', 'Spielversion', 125), ('n', 'Stände', 48)):
+        self.games = ttk.Treeview(left, columns=('land', 'stand', 'zeit', 'ver', 'n'), selectmode='browse')
+        for c, t, w in (('#0', 'Spiel', 165), ('land', 'Land', 40), ('stand', 'Neuester Stand', 105),
+                        ('zeit', 'Zuletzt gespeichert', 118), ('ver', 'Spielversion', 112), ('n', 'Stände', 45)):
             self.games.heading(c, text=t, anchor='w'); self.games.column(c, width=w, anchor='w', stretch=c == '#0')
         self.games.pack(fill='both', expand=True)
         self.games.bind('<<TreeviewSelect>>', lambda e: self.show_game())
@@ -863,7 +882,7 @@ class App:
         self.saves = ttk.Treeview(right, columns=('mark', 'datum', 'notiz', 'zeit', 'ver', 'mb'), show='headings',
                                   selectmode='browse')
         for c, t, w in (('mark', '★', 28), ('datum', 'Ingame-Datum', 118), ('notiz', 'Notiz', 140),
-                        ('zeit', 'Gespeichert am', 118), ('ver', 'Spielversion', 140), ('mb', 'Grösse', 58)):
+                        ('zeit', 'Erstellt am', 118), ('ver', 'Spielversion', 140), ('mb', 'Grösse', 58)):
             self.saves.heading(c, text=t, anchor='w')
             self.saves.column(c, width=w, minwidth=w if c != 'notiz' else 60, anchor='w', stretch=c == 'notiz')
         self.saves.pack(fill='both', expand=True)
@@ -1041,17 +1060,20 @@ class App:
         sel = self.games.selection()
         self.games.delete(*self.games.get_children())
         total = 0
+        rows = []
         for g in self.worker.store.games():
             bs = Store.backups(g)
             total += sum(b.size for b in bs)
             archived = Store.archived(g)
-            if archived and not self.show_archived.get():
-                continue
+            if not archived or self.show_archived.get():
+                rows.append((max((b.mtime for b in bs), default=0), g, bs, archived))
+        for last, g, bs, archived in sorted(rows, key=lambda r: r[0], reverse=True):  # last played on top
             newest = bs[0].info if bs and bs[0].info else None
             old = bool(newest and version_mismatch(newest.version, self.installed))
             self.games.insert('', 'end', iid=g, text=os.path.basename(g) + ('  (archiviert)' if archived else ''),
                               tags=('archived',) if archived else (),
                               values=(newest.country if newest else '', fmt_date(newest.date) if newest else '',
+                                      fmt_time(last) if bs else '',
                                       ('⚠ ' if old else '') + fmt_version(newest.version) if newest else '', len(bs)))
         self.space.config(text=f'Backups: {fmt_size(total)}')
         kids = self.games.get_children()
@@ -1070,7 +1092,7 @@ class App:
         warn = ''
         if newest and version_mismatch(newest.version, self.installed):
             warn = (f'⚠ Gespeichert mit HOI4 {fmt_version(newest.version).split()[0]}, installiert ist '
-                    f'{fmt_version(self.installed).split()[0]}. Zum Laden die alte Version in Steam wählen (Details beim Laden).')
+                    f'{fmt_version(self.installed).split()[0]}. Zum Laden die alte Version in Steam wählen.')
         self.title.config(text=f'{os.path.basename(g)}  ·  {fmt_size(size)}' if g else 'Stände')
         self.warn.config(text=warn)
         self.archive_btn.config(text='Zurückholen' if g and Store.archived(g) else 'Archivieren')
@@ -1099,7 +1121,7 @@ class App:
             tags = ('marked',) if b.marked else ()
             self.saves.insert('', 'end', iid=b.path, tags=tags,
                               values=('★' if b.marked else '', fmt_date(b.info.date if b.info else None), self.note_of(b),
-                                      time.strftime('%d.%m.%Y %H:%M', time.localtime(b.mtime)),
+                                      fmt_time(b.mtime),
                                       ('⚠ ' if old else '') + (fmt_version(b.info.version) if b.info else '?'),
                                       fmt_size(b.size)))
         if sel and self.saves.exists(sel[0]):
@@ -1260,7 +1282,7 @@ class App:
         keep = tk.IntVar(value=self.conf['keep']); months = tk.IntVar(value=self.conf['months'])
         folder = tk.StringVar(value=self.conf['folder']); hk = tk.StringVar(value=self.conf['hotkey'])
         pack = tk.BooleanVar(value=self.conf['pack']); tray = tk.BooleanVar(value=self.conf['tray'])
-        theme = tk.StringVar(value=THEMES[self.conf['theme']])
+        theme = tk.StringVar(value=THEMES[self.conf['theme']]); names = tk.StringVar(value=self.conf['names'])
         self.stop_hotkey()  # otherwise the current combination never reaches this window
         w.bind('<Destroy>', lambda e: e.widget is w and self.start_hotkey())
         kf = ttk.Frame(f)
@@ -1301,18 +1323,19 @@ class App:
         rows = [('Stände je Spiel (markierte zählen nicht):', ttk.Spinbox(f, from_=1, to=500, textvariable=keep, width=8)),
                 ('Abstand in Ingame-Monaten (0 = jede Speicherung):', ttk.Spinbox(f, from_=0, to=24, textvariable=months, width=8)),
                 ('Tastenkombination zum markierten Sichern:', kf),
-                ('Darstellung:', ttk.Combobox(f, values=list(THEMES.values()), textvariable=theme, state='readonly', width=14))]
+                ('Darstellung:', ttk.Combobox(f, values=list(THEMES.values()), textvariable=theme, state='readonly', width=14)),
+                ('Auch sichern, wenn der Dateiname enthält (Komma trennt):', ttk.Entry(f, textvariable=names, width=30))]
         for i, (t, wid) in enumerate(rows):
             ttk.Label(f, text=t).grid(row=i, column=0, sticky='w', pady=3); wid.grid(row=i, column=1, sticky='w', pady=3)
-        pf.grid(row=4, column=0, columnspan=2, sticky='w', pady=(8, 3))
+        pf.grid(row=5, column=0, columnspan=2, sticky='w', pady=(8, 3))
         ttk.Checkbutton(f, text='Beim Schliessen und Minimieren neben der Uhr weiterlaufen', variable=tray) \
-            .grid(row=5, column=0, columnspan=2, sticky='w', pady=3)
-        ttk.Label(f, text='Backup-Ordner:').grid(row=6, column=0, sticky='w', pady=(8, 3))
-        fr = ttk.Frame(f); fr.grid(row=7, column=0, columnspan=2, sticky='we')
+            .grid(row=6, column=0, columnspan=2, sticky='w', pady=3)
+        ttk.Label(f, text='Backup-Ordner:').grid(row=7, column=0, sticky='w', pady=(8, 3))
+        fr = ttk.Frame(f); fr.grid(row=8, column=0, columnspan=2, sticky='we')
         ttk.Entry(fr, textvariable=folder, width=60).pack(side='left')
         ttk.Button(fr, text='…', width=3, command=lambda: folder.set(filedialog.askdirectory(initialdir=folder.get()) or folder.get())).pack(side='left', padx=4)
         ttk.Label(f, text='Tipp: Den Ordner nicht in OneDrive legen.', style='Muted.TLabel') \
-            .grid(row=8, column=0, columnspan=2, sticky='w', pady=(4, 0))
+            .grid(row=9, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
         def ok():
             try:
@@ -1322,13 +1345,13 @@ class App:
             if k < 1 or m < 0:
                 return messagebox.showerror(APP, 'Mindestens 1 Stand, Abstand 0 oder mehr.', parent=w)
             self.conf = dict(self.conf, keep=k, months=m, folder=folder.get().strip() or DEFAULTS['folder'], hotkey=hk.get(),
-                             pack=pack.get(), tray=tray.get(),
+                             pack=pack.get(), tray=tray.get(), names=names.get().strip(),
                              theme=next(k for k, v in THEMES.items() if v == theme.get()))
             save_conf(self.conf)
             self.worker.jobs.put(('configure', dict(self.conf)))
             w.destroy()  # closing the window restarts the hotkey with the new combination
             self.apply_theme()
-        b = ttk.Frame(f); b.grid(row=9, column=0, columnspan=2, sticky='e', pady=(12, 0))
+        b = ttk.Frame(f); b.grid(row=10, column=0, columnspan=2, sticky='e', pady=(12, 0))
         ttk.Button(b, text='Abbrechen', command=w.destroy).pack(side='right')
         ttk.Button(b, text='Speichern', command=ok).pack(side='right', padx=6)
         self.style_window(w)
@@ -1416,6 +1439,15 @@ def selftest():
                     f.write(txt.format(line))
                 assert read_info(os.path.join(t, name)) == Info('PRC', (1936, 1, 15, 16), flag,
                                                                'Operation Postern v1.20.1.0.0fd1 (724a)'), name
+            # unknown future format: no info, still backed up when the name matches, named after the real time
+            odd = os.path.join(t, 'Ironman Zukunft.hoi4')
+            with open(odd, 'wb') as f:
+                f.write(b'HOI5zip' + os.urandom(5000))
+            assert read_info(odd) is None and name_match(odd, 'ironman') and not name_match(odd, 'china, test')
+            assert name_match(odd, ' china , zukunft') and not name_match(odd, '')
+            q = store.add(odd, None)
+            assert os.path.basename(q).startswith('Stand vom ') and same_content(q, odd)
+            assert store.add(odd, None) == q
     globals()['recycle'] = real_recycle
     for name in ('Strg+Alt+S', 'F9', 'Strg+Shift+Num 5', 'Win+Pos1', 'Alt+F12'):
         assert hotkey_name(*parse_hotkey(name)) == name, name
