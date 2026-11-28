@@ -50,7 +50,8 @@ def read_info(path):
         d = re.search(r'date="(\d+)\.(\d+)\.(\d+)\.(\d+)"', t)
         p = re.search(r'player="(\w+)"', t)
         v = re.search(r'version="([^"]*)"', t)
-        return Info(p.group(1) if p else '?', tuple(map(int, d.groups())), False, v.group(1) if v else '') if d else None
+        ironman = re.search(r'^ironman=', t, re.M) is not None  # text saves name the Ironman game here
+        return Info(p.group(1) if p else '?', tuple(map(int, d.groups())), ironman, v.group(1) if v else '') if d else None
     if head.startswith(b'HOI4bin'):
         # binary tokens: id, '=', type, value.  date (0x284a) is an int32 of hours since 1.1.-5000
         i = head.find(b'\x4a\x28\x01\x00\x0c\x00')
@@ -1407,6 +1408,14 @@ def selftest():
             store.add(save, read_info(save)); assert not store.ignored(save, st.st_mtime)
             binsave(os.path.join(t, 'normal.hoi4'), hours(1936, 1, 1, 12), ironman=False)
             assert read_info(os.path.join(t, 'normal.hoi4')).ironman is False
+            # text format (save format "text" in the game settings), as written by HOI4 1.20
+            txt = ('HOI4txt\r\nplayer="PRC"\r\nideology=communism\r\ndate="1936.1.15.16"\r\ndifficulty="normal"\r\n'
+                   'version="Operation Postern v1.20.1.0.0fd1 (724a)"\r\n{}tutorial=no\r\n')
+            for name, line, flag in (('im.hoi4', 'ironman="Ironman China 1"\r\n', True), ('txt.hoi4', '', False)):
+                with open(os.path.join(t, name), 'w', newline='') as f:
+                    f.write(txt.format(line))
+                assert read_info(os.path.join(t, name)) == Info('PRC', (1936, 1, 15, 16), flag,
+                                                               'Operation Postern v1.20.1.0.0fd1 (724a)'), name
     globals()['recycle'] = real_recycle
     for name in ('Strg+Alt+S', 'F9', 'Strg+Shift+Num 5', 'Win+Pos1', 'Alt+F12'):
         assert hotkey_name(*parse_hotkey(name)) == name, name

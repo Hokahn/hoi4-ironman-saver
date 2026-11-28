@@ -40,7 +40,7 @@ Gepackt ist ein Stand etwa 7-mal kleiner (56 MB → 7 MB), Packen und Entpacken 
 
 ## Gut zu wissen
 
-- Überwacht werden `Dokumente\Paradox Interactive\Hearts of Iron IV\save games` und die Steam-Cloud-Ordner. Nur Ironman-Stände werden gesichert.
+- Erkannt werden Ironman-Stände im Binär- und im Textformat (Spieleinstellung „Speicherformat“). Überwacht werden `Dokumente\Paradox Interactive\Hearts of Iron IV\save games` und die Steam-Cloud-Ordner. Nur Ironman-Stände werden gesichert.
 - Im Hintergrund schont es Ressourcen: Solange HOI4 nicht läuft, schaut es nur einmal pro Minute nach, ob das Spiel gestartet wurde. Erst dann überwacht es die Spielstände, und nach dem Beenden noch 2–3 Minuten weiter, damit auch der Stand beim Beenden gesichert wird. Unten rechts im Fenster steht, ob es gerade ruht oder überwacht.
 - Das Programm kann nur sichern, was HOI4 auf die Festplatte schreibt. Bei Ironman ist das die automatische Speicherung (Intervall im Spiel unter *Einstellungen → Autosave*) und das Speichern beim Beenden. Stell das Autosave im Spiel auf **monatlich**, damit „1 Ingame-Monat“ greift. Auch die Tastenkombination sichert den zuletzt geschriebenen Stand, nicht den Moment auf dem Bildschirm.
 - Wird nach dem Laden ein älterer Stand weitergespielt, sichert das Programm die neue Linie ab der ersten Speicherung mit.
