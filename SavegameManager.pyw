@@ -1,4 +1,4 @@
-"""HOI4 Ironman Saver: backs up Hearts of Iron IV Ironman saves automatically, lets you browse and restore them.
+"""HOI4 Savegame Manager: backs up Hearts of Iron IV saves (Ironman and normal) automatically, lets you browse and restore them.
 
 Start without arguments for the GUI, with --test for the self-check.
 """
@@ -6,10 +6,11 @@ import os, sys, re, json, time, gzip, queue, shutil, struct, threading, ctypes, 
 from collections import namedtuple
 from ctypes import wintypes
 
-APP = 'HOI4 Ironman Saver'
+APP = 'HOI4 Savegame Manager'
+AUTOSTART_NAME = 'HOI4 Ironman Saver'  # registry value of earlier versions, kept so existing autostart entries still work
 STEAM_ID = '394360'
 CONF = os.path.join(os.environ.get('APPDATA', os.path.expanduser('~')), 'HOI4IronmanSaver', 'einstellungen.json')
-DEFAULTS = dict(keep=20, months=1, hotkey='Strg+Alt+S', pack=True, tray=True, theme='system', tray_hint=False, names='ironman', lang='auto',
+DEFAULTS = dict(keep=20, months=1, hotkey='Strg+Alt+S', pack=True, tray=True, theme='system', tray_hint=False, names='ironman', lang='auto', all_saves=False,
                 folder=os.path.join(os.path.expanduser('~'), 'HOI4 Ironman Backups'))
 THEMES = {'system': 'Wie Windows', 'hell': 'Hell', 'dunkel': 'Dunkel'}
 # modifier flags and virtual-key codes for RegisterHotKey
@@ -22,13 +23,14 @@ KEY_NAMES = {v: k for k, v in KEYS.items()}
 MODIFIER_VKS = (0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
 RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
 MARK = ' - markiert'
+RESTORED = ' (restored)'
 EXTS = ('.hoi4.gz', '.hoi4')  # packed backups, and unpacked ones from older versions
 POLL = 3          # seconds between folder scans while HOI4 runs
 GAME_CHECK = 60   # seconds between checks whether HOI4 runs
 AFTER_GAME = 150  # keep scanning this long after the last time HOI4 was seen (exit save)
 DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # HOI4 has no leap years
 
-Info = namedtuple('Info', 'country date ironman version')    # date = (year, month, day, hour)
+Info = namedtuple('Info', 'country date ironman version mods dlcs', defaults=((), None))    # date = (year, month, day, hour)
 Backup = namedtuple('Backup', 'path info mtime size marked')
 
 
@@ -68,6 +70,12 @@ EN = {  # German source text -> English (German is the source language, texts ar
     'Bitte ganze Zahlen eingeben.': 'Please enter whole numbers.',
     'Mindestens 1 Stand, Abstand 0 oder mehr.': 'At least 1 save, interval 0 or more.',
     'Wie Windows': 'Like Windows', 'Hell': 'Light', 'Dunkel': 'Dark',
+    'Alle Spielstände sichern (auch ohne Ironman, nach Land gruppiert)': 'Back up all saves (also non-Ironman, grouped by country)',
+    'ohne Mods': 'no mods',
+    'Mods: Dieser Stand wurde gespielt mit: {saved}\nAktiv im Launcher: {active}\n'
+    'Im Paradox-Launcher das passende Playset wählen, sonst lässt er sich evtl. nicht laden.\n\n':
+        'Mods: this save was played with: {saved}\nActive in the launcher: {active}\n'
+        'Choose the matching playset in the Paradox launcher, otherwise it may not load.\n\n',
     'Die Sprache wechselt nach einem Neustart des Programms.': 'The language changes after the program is restarted.',
     # hotkey problems and errors
     'Diese Taste geht leider nicht. Bitte einen Buchstaben, eine Zahl oder F1–F24 verwenden.':
@@ -168,7 +176,7 @@ def read_info(path):
     """Country, ingame date, Ironman flag and game version from the first bytes of a save, or None."""
     try:
         with open_save(path) as f:
-            head = f.read(4096)
+            head = f.read(16384)  # text saves list DLCs and mods in the first lines
     except (OSError, EOFError):
         return None
     if head.startswith(b'HOI4txt'):
@@ -177,7 +185,10 @@ def read_info(path):
         p = re.search(r'player="(\w+)"', t)
         v = re.search(r'version="([^"]*)"', t)
         ironman = re.search(r'^ironman=', t, re.M) is not None  # text saves name the Ironman game here
-        return Info(p.group(1) if p else '?', tuple(map(int, d.groups())), ironman, v.group(1) if v else '') if d else None
+        mods = re.search(r'^mods=\{(.*?)\}', t, re.M | re.S)
+        dlcs = re.search(r'^dlcs=(\d+)', t, re.M)
+        return Info(p.group(1) if p else '?', tuple(map(int, d.groups())), ironman, v.group(1) if v else '',
+                    tuple(re.findall(r'"([^"]*)"', mods.group(1))) if mods else (), int(dlcs.group(1)) if dlcs else None) if d else None
     if head.startswith(b'HOI4bin'):
         # binary tokens: id, '=', type, value.  date (0x284a) is an int32 of hours since 1.1.-5000
         i = head.find(b'\x4a\x28\x01\x00\x0c\x00')
@@ -276,6 +287,24 @@ def save_dirs():
     return [os.path.normpath(d) for d in dirs if os.path.isdir(d)]
 
 
+def active_mods(dirs):
+    """Names of the mods in the active launcher playset (dlc_load.json next to the save folder), or None if unknown."""
+    for d in dirs:
+        root = os.path.dirname(d)
+        try:
+            with open(os.path.join(root, 'dlc_load.json'), encoding='utf-8') as f:
+                enabled = json.load(f).get('enabled_mods', [])
+            names = []
+            for m in enabled:
+                with open(os.path.join(root, m), encoding='utf-8', errors='replace') as f:
+                    n = re.search(r'^name="([^"]*)"', f.read(), re.M)
+                names.append(n.group(1) if n else os.path.basename(m))
+            return names
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
+
+
 def installed_version():
     """Version string of the installed game, from launcher-settings.json in its Steam library, or ''."""
     steam = steam_path()
@@ -349,7 +378,7 @@ def autostart_cmd():
 def get_autostart():
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            return winreg.QueryValueEx(k, APP)[0]
+            return winreg.QueryValueEx(k, AUTOSTART_NAME)[0]
     except OSError:
         return None
 
@@ -357,10 +386,10 @@ def get_autostart():
 def set_autostart(on):
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         if on:
-            winreg.SetValueEx(k, APP, 0, winreg.REG_SZ, autostart_cmd())
+            winreg.SetValueEx(k, AUTOSTART_NAME, 0, winreg.REG_SZ, autostart_cmd())
         else:
             try:
-                winreg.DeleteValue(k, APP)
+                winreg.DeleteValue(k, AUTOSTART_NAME)
             except FileNotFoundError:
                 pass
 
@@ -474,12 +503,13 @@ class Store:
                 out.append(d)
         return out
 
-    def folder_for(self, save):
-        name = re.sub(r'[<>:"/\\|?*]', '_', os.path.splitext(os.path.basename(save))[0]).strip() or 'Spiel'
+    def folder_for(self, save, group=None):
+        """Game folder of a save; saves of one `group` (normal games of a country) share one folder."""
+        name = re.sub(r'[<>:"/\\|?*]', '_', group or os.path.splitext(os.path.basename(save))[0]).strip() or 'Spiel'
         d = os.path.join(self.root, name)
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, 'quelle.txt'), 'w', encoding='utf-8') as f:
-            f.write(os.path.abspath(save))
+        with open(os.path.join(d, 'quelle.txt'), 'w', encoding='utf-8') as f:  # a group is restored to its own file name
+            f.write(os.path.join(os.path.dirname(os.path.abspath(save)), name + RESTORED + '.hoi4') if group else os.path.abspath(save))
         return d
 
     @staticmethod
@@ -506,9 +536,9 @@ class Store:
         bs = [b for b in self.backups(game) if b.info]
         return max(bs, key=lambda b: b.mtime).info.date if bs else None
 
-    def add(self, save, info, marked=False):
+    def add(self, save, info, marked=False, group=None):
         """Copy `save` into its game folder.  Returns the backup path (existing one if identical)."""
-        game = self.folder_for(save)
+        game = self.folder_for(save, group)
         self.unignore(save)
         st = os.stat(save)
         for b in self.backups(game):
@@ -677,14 +707,20 @@ class Worker(threading.Thread):
                 if not self.wanted(p, info):
                     continue
                 # unreadable date (new save format): back up every change instead of every n months
-                if info is None or due(info.date, self.store.last_date(self.store.folder_for(p)), self.conf['months']):
-                    self.store.add(p, info)
+                group = self.group_of(p, info)
+                if info is None or due(info.date, self.store.last_date(self.store.folder_for(p, group)), self.conf['months']):
+                    self.store.add(p, info, group=group)
                     self.log(tr('Gesichert: {name}  ', name=n[:-5]) + (f'{info.country} {fmt_date(info.date)}' if info else tr('(Format unbekannt)')))
                     self.ui.put(('refresh',))
 
     def wanted(self, path, info):
         """Ironman by the marker in the file, or by a word in the file name (works even if Paradox changes the format)."""
-        return bool(info and info.ironman) or name_match(path, self.conf['names'])
+        return bool(info and info.ironman) or name_match(path, self.conf['names']) or self.conf['all_saves']
+
+    def group_of(self, path, info):
+        """Normal (non-Ironman) saves are grouped by country, every Ironman game has its own folder."""
+        if self.conf['all_saves'] and info and not info.ironman and not name_match(path, self.conf['names']):
+            return f'Normal saves - {info.country}'
 
     def newest_ironman(self):
         files = [os.path.join(d, n) for d in self.dirs for n in os.listdir(d) if is_save(n)]
@@ -705,7 +741,7 @@ class Worker(threading.Thread):
             if (a.st_mtime, a.st_size) == (b.st_mtime, b.st_size):
                 break
         info = read_info(p) or info
-        self.store.add(p, info, marked=True)
+        self.store.add(p, info, marked=True, group=self.group_of(p, info))
         self.seen[key(p)] = (b.st_mtime, b.st_size)
         winsound.MessageBeep(winsound.MB_OK)
         name, when = os.path.basename(p)[:-5], fmt_date(info.date if info else None)
@@ -717,7 +753,7 @@ class Worker(threading.Thread):
         if game_running():
             raise RuntimeError('HOI4 läuft noch. Bitte das Spiel zuerst beenden, sonst überschreibt es den Stand wieder.')
         target = Store.source(os.path.dirname(backup))
-        if os.path.exists(target):  # keep the current state too, in case loading was a mistake
+        if os.path.exists(target) and not os.path.splitext(target)[0].endswith(RESTORED):  # keep the current state too, in case loading was a mistake
             self.store.add(target, read_info(target))
         copy_save(backup, target, pack=False)
         now = time.time()
@@ -1020,10 +1056,11 @@ class App:
         self.line.bind('<Button-1>', self.timeline_click)
         self.line.bind('<Configure>', lambda e: self.draw_timeline())
 
-        self.saves = ttk.Treeview(right, columns=('mark', 'datum', 'notiz', 'zeit', 'ver', 'mb'), show='headings',
+        self.saves = ttk.Treeview(right, columns=('mark', 'datum', 'notiz', 'zeit', 'ver', 'mods', 'dlc', 'mb'), show='headings',
                                   selectmode='browse')
         for c, t, w in (('mark', '★', 28), ('datum', 'Ingame-Datum', 118), ('notiz', 'Notiz', 140),
-                        ('zeit', 'Erstellt am', 118), ('ver', 'Spielversion', 140), ('mb', 'Grösse', 58)):
+                        ('zeit', 'Erstellt am', 118), ('ver', 'Spielversion', 125), ('mods', 'Mods', 210), ('dlc', 'DLCs', 60),
+                        ('mb', 'Grösse', 58)):
             self.saves.heading(c, text=t, anchor='w')
             self.saves.column(c, width=w, minwidth=w if c != 'notiz' else 60, anchor='w', stretch=c == 'notiz')
         self.saves.pack(fill='both', expand=True)
@@ -1258,13 +1295,17 @@ class App:
     def fill_saves(self):
         sel = self.saves.selection()
         self.saves.delete(*self.saves.get_children())
-        for b in self.visible():
+        shown = self.visible()
+        ref = next((b.info.dlcs for b in shown if b.info and b.info.dlcs is not None), None)  # newest save's DLC set
+        for b in shown:
             old = bool(b.info and version_mismatch(b.info.version, self.installed))
             tags = ('marked',) if b.marked else ()
             self.saves.insert('', 'end', iid=b.path, tags=tags,
                               values=('★' if b.marked else '', fmt_date(b.info.date if b.info else None), self.note_of(b),
                                       fmt_time(b.mtime),
                                       ('⚠ ' if old else '') + (fmt_version(b.info.version) if b.info else '?'),
+                                      ', '.join(b.info.mods) if b.info else '',
+                                      (('⚠ ' if b.info.dlcs != ref else '') + str(b.info.dlcs)) if b.info and b.info.dlcs is not None else '',
                                       fmt_size(b.size)))
         if sel and self.saves.exists(sel[0]):
             self.saves.selection_set(sel[0])
@@ -1344,7 +1385,13 @@ class App:
                           'die Version wählen, die mit {num} beginnt. Steam lädt sie dann herunter.\n\n',
                           v=fmt_version(info.version), inst=fmt_version(self.installed),
                           num='.'.join(map(str, version_key(info.version)))) + question
-        if messagebox.askyesno(APP, question, icon='warning' if old_version else 'question'):
+        active = active_mods(self.worker.dirs)
+        mod_diff = bool(info and active is not None and set(info.mods) != set(active))
+        if mod_diff:
+            question = tr('Mods: Dieser Stand wurde gespielt mit: {saved}\nAktiv im Launcher: {active}\n'
+                          'Im Paradox-Launcher das passende Playset wählen, sonst lässt er sich evtl. nicht laden.\n\n',
+                          saved=', '.join(info.mods) or tr('ohne Mods'), active=', '.join(active) or tr('ohne Mods')) + question
+        if messagebox.askyesno(APP, question, icon='warning' if old_version or mod_diff else 'question'):
             self.worker.jobs.put(('restore', p, start))
 
     def toggle_mark(self):
@@ -1426,7 +1473,7 @@ class App:
         folder = tk.StringVar(value=self.conf['folder']); hk = tk.StringVar(value=self.conf['hotkey'])
         pack = tk.BooleanVar(value=self.conf['pack']); tray = tk.BooleanVar(value=self.conf['tray'])
         theme = tk.StringVar(value=tr(THEMES[self.conf['theme']])); names = tk.StringVar(value=self.conf['names'])
-        lang = tk.StringVar(value=LANGS[self.conf['lang']])
+        lang = tk.StringVar(value=LANGS[self.conf['lang']]); allsaves = tk.BooleanVar(value=self.conf['all_saves'])
         self.stop_hotkey()  # otherwise the current combination never reaches this window
         w.bind('<Destroy>', lambda e: e.widget is w and self.start_hotkey())
         kf = ttk.Frame(f)
@@ -1473,14 +1520,16 @@ class App:
         for i, (t, wid) in enumerate(rows):
             ttk.Label(f, text=t).grid(row=i, column=0, sticky='w', pady=3); wid.grid(row=i, column=1, sticky='w', pady=3)
         pf.grid(row=6, column=0, columnspan=2, sticky='w', pady=(8, 3))
-        ttk.Checkbutton(f, text='Beim Schliessen und Minimieren neben der Uhr weiterlaufen', variable=tray) \
+        ttk.Checkbutton(f, text='Alle Spielstände sichern (auch ohne Ironman, nach Land gruppiert)', variable=allsaves) \
             .grid(row=7, column=0, columnspan=2, sticky='w', pady=3)
-        ttk.Label(f, text='Backup-Ordner:').grid(row=8, column=0, sticky='w', pady=(8, 3))
-        fr = ttk.Frame(f); fr.grid(row=9, column=0, columnspan=2, sticky='we')
+        ttk.Checkbutton(f, text='Beim Schliessen und Minimieren neben der Uhr weiterlaufen', variable=tray) \
+            .grid(row=8, column=0, columnspan=2, sticky='w', pady=3)
+        ttk.Label(f, text='Backup-Ordner:').grid(row=9, column=0, sticky='w', pady=(8, 3))
+        fr = ttk.Frame(f); fr.grid(row=10, column=0, columnspan=2, sticky='we')
         ttk.Entry(fr, textvariable=folder, width=60).pack(side='left')
         ttk.Button(fr, text='…', width=3, command=lambda: folder.set(filedialog.askdirectory(initialdir=folder.get()) or folder.get())).pack(side='left', padx=4)
         ttk.Label(f, text='Tipp: Den Ordner nicht in OneDrive legen.', style='Muted.TLabel') \
-            .grid(row=10, column=0, columnspan=2, sticky='w', pady=(4, 0))
+            .grid(row=11, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
         def ok():
             try:
@@ -1491,7 +1540,7 @@ class App:
                 return messagebox.showerror(APP, 'Mindestens 1 Stand, Abstand 0 oder mehr.', parent=w)
             old_lang = self.conf['lang']
             self.conf = dict(self.conf, keep=k, months=m, folder=folder.get().strip() or DEFAULTS['folder'], hotkey=hk.get(),
-                             pack=pack.get(), tray=tray.get(), names=names.get().strip(),
+                             pack=pack.get(), tray=tray.get(), names=names.get().strip(), all_saves=allsaves.get(),
                              theme=next(k for k, v in THEMES.items() if tr(v) == theme.get()),
                              lang=next(k for k, v in LANGS.items() if v == lang.get()))
             save_conf(self.conf)
@@ -1500,7 +1549,7 @@ class App:
             self.worker.jobs.put(('configure', dict(self.conf)))
             w.destroy()  # closing the window restarts the hotkey with the new combination
             self.apply_theme()
-        b = ttk.Frame(f); b.grid(row=11, column=0, columnspan=2, sticky='e', pady=(12, 0))
+        b = ttk.Frame(f); b.grid(row=12, column=0, columnspan=2, sticky='e', pady=(12, 0))
         ttk.Button(b, text='Abbrechen', command=w.destroy).pack(side='right')
         ttk.Button(b, text='Speichern', command=ok).pack(side='right', padx=6)
         self.style_window(w)
@@ -1613,6 +1662,22 @@ def selftest():
     for k, v in EN.items():  # placeholders must match
         assert sorted(re.findall(r'\{(\w+)\}', k)) == sorted(re.findall(r'\{(\w+)\}', v)), k
     set_language('de')
+    with tempfile.TemporaryDirectory() as t:  # mods, DLC mask, active playset, grouping of normal saves
+        sd = os.path.join(t, 'save games'); os.makedirs(sd); os.makedirs(os.path.join(t, 'mod'))
+        with open(os.path.join(sd, 'a.hoi4'), 'w', encoding='latin-1', newline='') as f:
+            f.write('HOI4txt\r\nplayer="GER"\r\ndate="1962.1.1.12"\r\nversion="Operation Postern v1.20.1.0.0fd1 (3ba6)"\r\n'
+                    'ironman="x"\r\nsave_version=7\r\ndlcs=60927\r\nmods={\r\n\t"The New Order: Last Days of Europe"\r\n\t"B"\r\n}\r\n' + 'x' * 5000)
+        i = read_info(os.path.join(sd, 'a.hoi4'))
+        assert i.mods == ('The New Order: Last Days of Europe', 'B') and i.dlcs == 60927 and i.ironman and i.country == 'GER', i
+        assert active_mods([sd]) is None
+        with open(os.path.join(t, 'mod', 'ugc_1.mod'), 'w') as f:
+            f.write('version="1"\nname="The New Order: Last Days of Europe"\n')
+        with open(os.path.join(t, 'dlc_load.json'), 'w') as f:
+            json.dump({'enabled_mods': ['mod/ugc_1.mod'], 'disabled_dlcs': []}, f)
+        assert active_mods([sd]) == ['The New Order: Last Days of Europe']
+        st = Store(os.path.join(t, 'bk'), 5, False)
+        g = st.folder_for(os.path.join(sd, 'PRC_1944_07_18_05.hoi4'), 'Normal saves - PRC')
+        assert os.path.basename(g) == 'Normal saves - PRC' and Store.source(g).endswith('Normal saves - PRC (restored).hoi4')
     assert process_running(os.path.basename(sys.executable)) and not process_running('gibt-es-nicht.exe')
     assert game_running() in (True, False) and isinstance(installed_version(), str)
     print('Selbsttest ok')
