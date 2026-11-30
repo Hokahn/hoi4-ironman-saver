@@ -9,7 +9,7 @@ from ctypes import wintypes
 APP = 'HOI4 Ironman Saver'
 STEAM_ID = '394360'
 CONF = os.path.join(os.environ.get('APPDATA', os.path.expanduser('~')), 'HOI4IronmanSaver', 'einstellungen.json')
-DEFAULTS = dict(keep=20, months=1, hotkey='Strg+Alt+S', pack=True, tray=True, theme='system', tray_hint=False, names='ironman',
+DEFAULTS = dict(keep=20, months=1, hotkey='Strg+Alt+S', pack=True, tray=True, theme='system', tray_hint=False, names='ironman', lang='auto',
                 folder=os.path.join(os.path.expanduser('~'), 'HOI4 Ironman Backups'))
 THEMES = {'system': 'Wie Windows', 'hell': 'Hell', 'dunkel': 'Dunkel'}
 # modifier flags and virtual-key codes for RegisterHotKey
@@ -30,6 +30,132 @@ DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # HOI4 has no leap year
 
 Info = namedtuple('Info', 'country date ironman version')    # date = (year, month, day, hour)
 Backup = namedtuple('Backup', 'path info mtime size marked')
+
+
+# ------------------------------------------------------------------ language
+EN = {  # German source text -> English (German is the source language, texts are looked up here)
+    # main window
+    'Einstellungen': 'Settings', 'Mit Windows starten': 'Start with Windows', 'HOI4 starten': 'Start HOI4',
+    'Spiele': 'Games', 'Spiel': 'Game', 'Land': 'Country', 'Neuester Stand': 'Latest save', 'Zuletzt gespeichert': 'Last saved',
+    'Spielversion': 'Game version', 'Stände': 'Saves', 'Archivierte zeigen': 'Show archived', 'Spiel entfernen': 'Remove game',
+    'Archivieren': 'Archive', 'Zurückholen': 'Restore', 'nur ★': 'only ★', 'Suche (Jahr, Datum, Notiz):': 'Search (year, date, note):',
+    'Ingame-Datum': 'Ingame date', 'Notiz': 'Note', 'Erstellt am': 'Created', 'Grösse': 'Size',
+    '▶  Laden + starten': '▶  Load + start', 'Nur laden': 'Load only', '★ Markieren': '★ Mark', 'Notiz …': 'Note …',
+    'Löschen': 'Delete', 'Ordner': 'Folder', 'Noch keine Stände.': 'No saves yet.',
+    '● Überwacht die Spielstände': '● Watching the saves',
+    '○ Ruht – schaut jede Minute, ob HOI4 läuft': '○ Idle – checks once a minute whether HOI4 runs',
+    '  (archiviert)': '  (archived)',
+    # tray and notifications
+    'Öffnen': 'Open', 'Aktuellen Stand markiert sichern': 'Back up and mark the current save', 'Beenden': 'Quit',
+    'Nichts gesichert': 'Nothing saved', 'Kein Ironman-Spielstand gefunden.': 'No Ironman save found.',
+    'Stand markiert gesichert': 'Save marked and backed up', '(Format unbekannt)': '(unknown format)',
+    # dialogs
+    'Bitte zuerst einen Stand auswählen.': 'Please select a save first.',
+    'Diesen Stand in den Papierkorb verschieben?': 'Move this save to the recycle bin?',
+    'Notiz zu diesem Stand (leer = löschen):': 'Note for this save (empty = delete):',
+    'Abbrechen': 'Cancel', 'Speichern': 'Save',
+    # settings
+    'Ändern …': 'Change …', 'Tasten jetzt drücken … (Esc = abbrechen)': 'Press the keys now … (Esc = cancel)',
+    'Wird gepackt … (siehe unten im Hauptfenster)': 'Packing … (see the main window)',
+    'Neue Stände gepackt speichern (etwa 7× kleiner)': 'Store new saves packed (about 7× smaller)',
+    'Bestehende jetzt packen': 'Pack existing now',
+    'Stände je Spiel (markierte zählen nicht):': 'Saves per game (marked ones do not count):',
+    'Abstand in Ingame-Monaten (0 = jede Speicherung):': 'Interval in ingame months (0 = every save):',
+    'Tastenkombination zum markierten Sichern:': 'Hotkey to back up and mark:', 'Darstellung:': 'Appearance:',
+    'Auch sichern, wenn der Dateiname enthält (Komma trennt):': 'Also back up if the file name contains (comma separated):',
+    'Beim Schliessen und Minimieren neben der Uhr weiterlaufen': 'Keep running next to the clock when closed or minimized',
+    'Backup-Ordner:': 'Backup folder:', 'Tipp: Den Ordner nicht in OneDrive legen.': 'Tip: do not put the folder in OneDrive.',
+    'Bitte ganze Zahlen eingeben.': 'Please enter whole numbers.',
+    'Mindestens 1 Stand, Abstand 0 oder mehr.': 'At least 1 save, interval 0 or more.',
+    'Wie Windows': 'Like Windows', 'Hell': 'Light', 'Dunkel': 'Dark',
+    'Die Sprache wechselt nach einem Neustart des Programms.': 'The language changes after the program is restarted.',
+    # hotkey problems and errors
+    'Diese Taste geht leider nicht. Bitte einen Buchstaben, eine Zahl oder F1–F24 verwenden.':
+        'This key does not work. Please use a letter, a number or F1–F24.',
+    'Buchstaben, Zahlen und ähnliche Tasten brauchen zusätzlich Strg, Alt oder Win.':
+        'Letters, numbers and similar keys also need Ctrl, Alt or Win.',
+    'HOI4 läuft noch. Bitte das Spiel zuerst beenden, sonst überschreibt es den Stand wieder.':
+        'HOI4 is still running. Please close the game first, otherwise it overwrites the state again.',
+    'Prozessliste nicht lesbar': 'Process list not readable',
+    # messages with placeholders
+    'Konnte nicht in den Papierkorb verschieben: {path}': 'Could not move to the recycle bin: {path}',
+    'Spielprüfung fehlgeschlagen ({ex}), überwache sicherheitshalber.': 'Game check failed ({ex}), watching to be safe.',
+    'Fehler: {ex}': 'Error: {ex}', 'Gesichert: {name}  ': 'Backed up: {name}  ',
+    'Markiert gesichert: {name}  {when}': 'Backed up and marked: {name}  {when}', 'Geladen: {name}  {when}': 'Loaded: {name}  {when}',
+    'Packe Stände … {n}': 'Packing saves … {n}', '{n} Stände gepackt, {size} frei geworden.': '{n} saves packed, {size} freed.',
+    'Alle Stände sind schon gepackt.': 'All saves are already packed.',
+    'Entfernt (im Papierkorb): {name}': 'Removed (in the recycle bin): {name}',
+    'Die Tastenkombination {hk} benutzt schon ein anderes Programm.\n\nBitte unter Einstellungen eine andere wählen.':
+        'The hotkey {hk} is already used by another program.\n\nPlease choose another one in the settings.',
+    '⚠ {hk} ist belegt': '⚠ {hk} is taken', 'HOI4 {v} installiert': 'HOI4 {v} installed', 'HOI4-Version unbekannt': 'HOI4 version unknown',
+    '{inst}  ·  alle {months} Ingame-Monat(e)  ·  {keep} Stände je Spiel  ·  {hk} = markiert sichern':
+        '{inst}  ·  every {months} ingame month(s)  ·  {keep} saves per game  ·  {hk} = back up and mark',
+    'Läuft im Hintergrund weiter und sichert deine Ironman-Stände. Beenden: Rechtsklick auf das Symbol neben der Uhr.':
+        'Keeps running in the background and backs up your Ironman saves. Quit: right-click the icon next to the clock.',
+    '⚠ Gespeichert mit HOI4 {a}, installiert ist {b}. Zum Laden die alte Version in Steam wählen.':
+        '⚠ Saved with HOI4 {a}, installed is {b}. To load it, choose the old version in Steam.',
+    '„{name}“ auf den Stand {when} zurücksetzen?\n\nDer aktuelle Stand wird vorher noch gesichert.':
+        'Reset “{name}” to the state of {when}?\n\nThe current state is backed up first.',
+    'Achtung: Dieser Stand wurde mit HOI4 {v} gespeichert, installiert ist {inst}.\n'
+    'Ironman-Stände lassen sich meist nur mit derselben Version laden.\n\n'
+    'So stellst du die passende Version ein:\n'
+    'Steam → Bibliothek → Rechtsklick auf „Hearts of Iron IV“ → Eigenschaften → Betas → '
+    'die Version wählen, die mit {num} beginnt. Steam lädt sie dann herunter.\n\n':
+        'Attention: this save was made with HOI4 {v}, installed is {inst}.\n'
+        'Ironman saves usually load only with the same version.\n\n'
+        'How to set the matching version:\n'
+        'Steam → Library → right-click “Hearts of Iron IV” → Properties → Betas → '
+        'choose the version that starts with {num}. Steam then downloads it.\n\n',
+    '„{name}“ entfernen?\n\nAlle {n} Stände ({size}) kommen in den Papierkorb. Der Ironman-Spielstand im Spielordner '
+    'bleibt unberührt. Spielst du das Spiel wieder, wird es wieder gesichert.\n\nNur ausblenden geht mit „Archivieren“.':
+        'Remove “{name}”?\n\nAll {n} saves ({size}) go to the recycle bin. The Ironman save in the game folder stays '
+        'untouched. If you play the game again, it is backed up again.\n\nTo only hide it, use “Archive”.',
+}
+HK_EN = {'Strg': 'Ctrl', 'Leertaste': 'Space', 'Bild auf': 'PgUp', 'Bild ab': 'PgDn', 'Pos1': 'Home', 'Ende': 'End',
+         'Einfg': 'Ins', 'Entf': 'Del', 'Druck': 'PrtSc', 'Rollen': 'ScrLk'}
+HK_ALIAS = {v: k for k, v in HK_EN.items()}  # English key names are accepted as well
+LANGS = {'auto': 'Automatisch / Auto', 'de': 'Deutsch', 'en': 'English'}
+LANG = 'de'
+
+
+def set_language(code):
+    """'auto' follows the Windows display language: German for German, English for everything else."""
+    global LANG
+    if code == 'auto':
+        try:
+            code = 'de' if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x07 else 'en'
+        except Exception:
+            code = 'en'
+    LANG = code if code in ('de', 'en') else 'de'
+
+
+def tr(text, **kw):
+    """Text in the chosen language; German texts are the keys. kw fills the {placeholders}."""
+    if LANG == 'en':
+        text = EN.get(text, text)
+    return text.format(**kw) if kw else text
+
+
+def install_i18n():
+    """English UI: translate widget texts, window titles, message boxes and table headings in one place."""
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+    orig = tk.Misc._options
+
+    def _options(self, cnf, kw=None):  # used by every widget constructor, configure() and canvas items
+        cnf = tk._cnfmerge((cnf, kw)) if kw else tk._cnfmerge(cnf)
+        if isinstance(cnf.get('text'), str):
+            cnf = dict(cnf, text=tr(cnf['text']))
+        return orig(self, cnf)
+    tk.Misc._options = _options
+    wm_title = tk.Wm.wm_title
+    tk.Wm.wm_title = tk.Wm.title = lambda self, string=None: wm_title(self, tr(string) if isinstance(string, str) else string)
+    for name in ('showinfo', 'showwarning', 'showerror', 'askyesno'):
+        f = getattr(messagebox, name)
+        setattr(messagebox, name, (lambda f: lambda title=None, message=None, **kw: f(tr(title), tr(message), **kw))(f))
+    heading = ttk.Treeview.heading
+    ttk.Treeview.heading = lambda self, column, option=None, **kw: heading(
+        self, column, option, **({**kw, 'text': tr(kw['text'])} if isinstance(kw.get('text'), str) else kw))
 
 
 # ------------------------------------------------------------------ save files
@@ -116,7 +242,7 @@ def fmt_time(t):
 
 
 def fmt_size(n):
-    return f'{n / 1e9:.1f} GB'.replace('.', ',') if n >= 1e9 else f'{n / 1e6:.0f} MB'
+    return f'{n / 1e9:.1f} GB'.replace('.', ',' if LANG == 'de' else '.') if n >= 1e9 else f'{n / 1e6:.0f} MB'
 
 
 def due(date, last, months):
@@ -186,20 +312,21 @@ def recycle(path):
     op = SHFILEOPSTRUCTW(wFunc=3, pFrom=os.path.abspath(path) + '\0', fFlags=0x40 | 0x10 | 0x4 | 0x400)
     # FO_DELETE with FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
     if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) or os.path.exists(path):
-        raise OSError(f'Konnte nicht in den Papierkorb verschieben: {path}')
+        raise OSError(tr('Konnte nicht in den Papierkorb verschieben: {path}', path=path))
 
 
 # ------------------------------------------------------------------ hotkey names
 def parse_hotkey(name):
     """'Strg+Alt+S' -> (modifier flags, virtual-key code), or None if invalid."""
-    *mods, k = name.split('+')
+    *mods, k = [HK_ALIAS.get(t, t) for t in name.split('+')]
     if k not in KEYS or any(m not in MODS for m in mods):
         return None
     return sum(MODS[m] for m in set(mods)), KEYS[k]
 
 
 def hotkey_name(mods, vk):
-    return '+'.join([m for m, f in MODS.items() if mods & f] + [KEY_NAMES[vk]])
+    names = [m for m, f in MODS.items() if mods & f] + [KEY_NAMES[vk]]
+    return '+'.join(HK_EN.get(n, n) if LANG == 'en' else n for n in names)
 
 
 def hotkey_problem(mods, vk):
@@ -495,7 +622,7 @@ class Worker(threading.Thread):
                 try:
                     running = game_running()
                 except Exception as ex:  # never let the check stop the watcher: then simply keep watching
-                    self.log(f'Spielprüfung fehlgeschlagen ({ex}), überwache sicherheitshalber.')
+                    self.log(tr('Spielprüfung fehlgeschlagen ({ex}), überwache sicherheitshalber.', ex=ex))
                     running = True
                 if running:
                     self.active_until = now + AFTER_GAME  # keep watching for the save written on exit
@@ -512,8 +639,8 @@ class Worker(threading.Thread):
             try:
                 getattr(self, job[0])(*job[1:])
             except Exception as ex:
-                self.log(f'Fehler: {ex}')
-                self.ui.put(('error', str(ex)))
+                self.log(tr('Fehler: {ex}', ex=tr(str(ex))))
+                self.ui.put(('error', tr(str(ex))))
 
     def configure(self, conf):
         self.conf = conf
@@ -552,7 +679,7 @@ class Worker(threading.Thread):
                 # unreadable date (new save format): back up every change instead of every n months
                 if info is None or due(info.date, self.store.last_date(self.store.folder_for(p)), self.conf['months']):
                     self.store.add(p, info)
-                    self.log(f'Gesichert: {n[:-5]}  ' + (f'{info.country} {fmt_date(info.date)}' if info else '(Format unbekannt)'))
+                    self.log(tr('Gesichert: {name}  ', name=n[:-5]) + (f'{info.country} {fmt_date(info.date)}' if info else tr('(Format unbekannt)')))
                     self.ui.put(('refresh',))
 
     def wanted(self, path, info):
@@ -571,8 +698,8 @@ class Worker(threading.Thread):
         p, info = self.newest_ironman()
         if not p:
             winsound.MessageBeep(winsound.MB_ICONHAND)
-            self.ui.put(('notify', 'Nichts gesichert', 'Kein Ironman-Spielstand gefunden.'))
-            return self.log('Kein Ironman-Spielstand gefunden.')
+            self.ui.put(('notify', tr('Nichts gesichert'), tr('Kein Ironman-Spielstand gefunden.')))
+            return self.log(tr('Kein Ironman-Spielstand gefunden.'))
         for _ in range(30):  # wait while the game is still writing
             a = os.stat(p); time.sleep(1); b = os.stat(p)
             if (a.st_mtime, a.st_size) == (b.st_mtime, b.st_size):
@@ -582,8 +709,8 @@ class Worker(threading.Thread):
         self.seen[key(p)] = (b.st_mtime, b.st_size)
         winsound.MessageBeep(winsound.MB_OK)
         name, when = os.path.basename(p)[:-5], fmt_date(info.date if info else None)
-        self.ui.put(('notify', 'Stand markiert gesichert', f'{name}: {when}'))
-        self.log(f'Markiert gesichert: {name}  {when}')
+        self.ui.put(('notify', tr('Stand markiert gesichert'), f'{name}: {when}'))
+        self.log(tr('Markiert gesichert: {name}  {when}', name=name, when=when))
         self.ui.put(('refresh',))
 
     def restore(self, backup, start):
@@ -598,7 +725,7 @@ class Worker(threading.Thread):
         st = os.stat(target)
         self.seen[key(target)] = (st.st_mtime, st.st_size)
         info = read_info(backup)
-        self.log(f'Geladen: {os.path.basename(target)[:-5]}  {fmt_date(info.date if info else None)}')
+        self.log(tr('Geladen: {name}  {when}', name=os.path.basename(target)[:-5], when=fmt_date(info.date if info else None)))
         self.ui.put(('refresh',))
         if start:
             self.start_game()
@@ -613,13 +740,13 @@ class Worker(threading.Thread):
                     saved += b.size - os.path.getsize(b.path + '.gz')
                     os.remove(b.path)
                     n += 1
-                    self.log(f'Packe Stände … {n}')
-        self.log(f'{n} Stände gepackt, {fmt_size(saved)} frei geworden.' if n else 'Alle Stände sind schon gepackt.')
+                    self.log(tr('Packe Stände … {n}', n=n))
+        self.log(tr('{n} Stände gepackt, {size} frei geworden.', n=n, size=fmt_size(saved)) if n else tr('Alle Stände sind schon gepackt.'))
         self.ui.put(('refresh',))
 
     def forget(self, game):
         self.store.forget(game)
-        self.log(f'Entfernt (im Papierkorb): {os.path.basename(game)}')
+        self.log(tr('Entfernt (im Papierkorb): {name}', name=os.path.basename(game)))
         self.ui.put(('refresh',))
 
     def wake(self, seconds=AFTER_GAME):
@@ -751,7 +878,7 @@ class Tray(threading.Thread):
                                      wintypes.HWND, ctypes.c_void_p)
         u.DestroyMenu.argtypes = (wintypes.HMENU,)
         m = u.CreatePopupMenu()
-        for i, text in ((1, 'Öffnen'), (2, 'Aktuellen Stand markiert sichern'), (0, None), (3, 'Beenden')):
+        for i, text in ((1, tr('Öffnen')), (2, tr('Aktuellen Stand markiert sichern')), (0, None), (3, tr('Beenden'))):
             u.AppendMenuW(m, 0x800 if text is None else 0, i, text)  # MF_SEPARATOR / MF_STRING
         pt = wintypes.POINT()
         u.GetCursorPos(ctypes.byref(pt))
@@ -796,6 +923,10 @@ def load_conf():
         pass
     if not parse_hotkey(conf['hotkey']):
         conf['hotkey'] = DEFAULTS['hotkey']
+    if conf['lang'] not in LANGS:
+        conf['lang'] = 'auto'
+    set_language(conf['lang'])
+    conf['hotkey'] = hotkey_name(*parse_hotkey(conf['hotkey']))  # key names in the chosen language
     if conf['theme'] not in THEMES:
         conf['theme'] = DEFAULTS['theme']
     return conf
@@ -823,6 +954,8 @@ class App:
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
         self.conf = load_conf()
+        if LANG == 'en':
+            install_i18n()
         self.ui = queue.Queue()
         self.worker = Worker(self.conf, self.ui)
         self.backups, self.notes = [], {}
@@ -857,7 +990,7 @@ class App:
         left = ttk.Frame(pane); pane.add(left, weight=2)
         ttk.Label(left, text='Spiele', font=('Segoe UI', 11, 'bold')).pack(anchor='w')
         self.games = ttk.Treeview(left, columns=('land', 'stand', 'zeit', 'ver', 'n'), selectmode='browse')
-        for c, t, w in (('#0', 'Spiel', 165), ('land', 'Land', 40), ('stand', 'Neuester Stand', 105),
+        for c, t, w in (('#0', 'Spiel', 165), ('land', 'Land', 62), ('stand', 'Neuester Stand', 105),
                         ('zeit', 'Zuletzt gespeichert', 118), ('ver', 'Spielversion', 112), ('n', 'Stände', 45)):
             self.games.heading(c, text=t, anchor='w')
             self.games.column(c, width=w, minwidth=30, anchor='w', stretch=True)  # all shrink together in a small window
@@ -999,14 +1132,14 @@ class App:
         self.update_status()
         if not self.hotkey.ok:
             from tkinter import messagebox
-            messagebox.showwarning(APP, f'Die Tastenkombination {self.conf["hotkey"]} benutzt schon ein anderes Programm.\n\n'
-                                        'Bitte unter Einstellungen eine andere wählen.')
+            messagebox.showwarning(APP, tr('Die Tastenkombination {hk} benutzt schon ein anderes Programm.\n\n'
+                                           'Bitte unter Einstellungen eine andere wählen.', hk=self.conf['hotkey']))
 
     def update_status(self):
-        hk = self.conf['hotkey'] if self.hotkey and self.hotkey.ok else f'⚠ {self.conf["hotkey"]} ist belegt'
-        inst = f'HOI4 {fmt_version(self.installed)} installiert' if self.installed else 'HOI4-Version unbekannt'
-        self.status.config(text=f'{inst}  ·  alle {self.conf["months"]} Ingame-Monat(e)  ·  '
-                                f'{self.conf["keep"]} Stände je Spiel  ·  {hk} = markiert sichern')
+        hk = self.conf['hotkey'] if self.hotkey and self.hotkey.ok else tr('⚠ {hk} ist belegt', hk=self.conf['hotkey'])
+        inst = tr('HOI4 {v} installiert', v=fmt_version(self.installed)) if self.installed else tr('HOI4-Version unbekannt')
+        self.status.config(text=tr('{inst}  ·  alle {months} Ingame-Monat(e)  ·  {keep} Stände je Spiel  ·  {hk} = markiert sichern',
+                                   inst=inst, months=self.conf['months'], keep=self.conf['keep'], hk=hk))
 
     def to_tray(self):
         return self.tray.ok and self.conf['tray']
@@ -1022,8 +1155,8 @@ class App:
             return self.quit()
         self.root.withdraw()
         if not self.conf['tray_hint']:
-            self.tray.notify(APP, 'Läuft im Hintergrund weiter und sichert deine Ironman-Stände. '
-                                  'Beenden: Rechtsklick auf das Symbol neben der Uhr.')
+            self.tray.notify(APP, tr('Läuft im Hintergrund weiter und sichert deine Ironman-Stände. '
+                                     'Beenden: Rechtsklick auf das Symbol neben der Uhr.'))
             self.conf['tray_hint'] = True
             save_conf(self.conf)
 
@@ -1079,7 +1212,7 @@ class App:
         for last, g, bs, archived in sorted(rows, key=lambda r: r[0], reverse=True):  # last played on top
             newest = bs[0].info if bs and bs[0].info else None
             old = bool(newest and version_mismatch(newest.version, self.installed))
-            self.games.insert('', 'end', iid=g, text=os.path.basename(g) + ('  (archiviert)' if archived else ''),
+            self.games.insert('', 'end', iid=g, text=os.path.basename(g) + (tr('  (archiviert)') if archived else ''),
                               tags=('archived',) if archived else (),
                               values=(newest.country if newest else '', fmt_date(newest.date) if newest else '',
                                       fmt_time(last) if bs else '',
@@ -1100,8 +1233,8 @@ class App:
         newest = self.backups[0].info if self.backups and self.backups[0].info else None
         warn = ''
         if newest and version_mismatch(newest.version, self.installed):
-            warn = (f'⚠ Gespeichert mit HOI4 {fmt_version(newest.version).split()[0]}, installiert ist '
-                    f'{fmt_version(self.installed).split()[0]}. Zum Laden die alte Version in Steam wählen.')
+            warn = tr('⚠ Gespeichert mit HOI4 {a}, installiert ist {b}. Zum Laden die alte Version in Steam wählen.',
+                      a=fmt_version(newest.version).split()[0], b=fmt_version(self.installed).split()[0])
         self.title.config(text=f'{os.path.basename(g)}  ·  {fmt_size(size)}' if g else 'Stände')
         self.warn.config(text=warn)
         self.archive_btn.config(text='Zurückholen' if g and Store.archived(g) else 'Archivieren')
@@ -1200,17 +1333,18 @@ class App:
             return
         game = os.path.dirname(p)
         info = read_info(p)
-        question = f'„{os.path.basename(game)}“ auf den Stand {fmt_date(info.date if info else None)} zurücksetzen?\n\n' \
-                   'Der aktuelle Stand wird vorher noch gesichert.'
-        if info and version_mismatch(info.version, self.installed):
-            v = fmt_version(info.version)
-            question = (f'Achtung: Dieser Stand wurde mit HOI4 {v} gespeichert, installiert ist {fmt_version(self.installed)}.\n'
-                        'Ironman-Stände lassen sich meist nur mit derselben Version laden.\n\n'
-                        'So stellst du die passende Version ein:\n'
-                        'Steam → Bibliothek → Rechtsklick auf „Hearts of Iron IV“ → Eigenschaften → Betas → '
-                        f'die Version wählen, die mit {".".join(map(str, version_key(info.version)))} beginnt. '
-                        'Steam lädt sie dann herunter.\n\n' + question)
-        if messagebox.askyesno(APP, question, icon='warning' if 'Achtung' in question else 'question'):
+        question = tr('„{name}“ auf den Stand {when} zurücksetzen?\n\nDer aktuelle Stand wird vorher noch gesichert.',
+                      name=os.path.basename(game), when=fmt_date(info.date if info else None))
+        old_version = bool(info and version_mismatch(info.version, self.installed))
+        if old_version:
+            question = tr('Achtung: Dieser Stand wurde mit HOI4 {v} gespeichert, installiert ist {inst}.\n'
+                          'Ironman-Stände lassen sich meist nur mit derselben Version laden.\n\n'
+                          'So stellst du die passende Version ein:\n'
+                          'Steam → Bibliothek → Rechtsklick auf „Hearts of Iron IV“ → Eigenschaften → Betas → '
+                          'die Version wählen, die mit {num} beginnt. Steam lädt sie dann herunter.\n\n',
+                          v=fmt_version(info.version), inst=fmt_version(self.installed),
+                          num='.'.join(map(str, version_key(info.version)))) + question
+        if messagebox.askyesno(APP, question, icon='warning' if old_version else 'question'):
             self.worker.jobs.put(('restore', p, start))
 
     def toggle_mark(self):
@@ -1256,10 +1390,10 @@ class App:
             return
         g = sel[0]
         bs = Store.backups(g)
-        if messagebox.askyesno(APP, f'„{os.path.basename(g)}“ entfernen?\n\n'
-                                    f'Alle {len(bs)} Stände ({fmt_size(sum(b.size for b in bs))}) kommen in den Papierkorb. '
-                                    'Der Ironman-Spielstand im Spielordner bleibt unberührt. Spielst du das Spiel wieder, '
-                                    'wird es wieder gesichert.\n\nNur ausblenden geht mit „Archivieren“.', icon='warning'):
+        if messagebox.askyesno(APP, tr('„{name}“ entfernen?\n\nAlle {n} Stände ({size}) kommen in den Papierkorb. '
+                                       'Der Ironman-Spielstand im Spielordner bleibt unberührt. Spielst du das Spiel wieder, '
+                                       'wird es wieder gesichert.\n\nNur ausblenden geht mit „Archivieren“.',
+                                       name=os.path.basename(g), n=len(bs), size=fmt_size(sum(b.size for b in bs))), icon='warning'):
             self.worker.jobs.put(('forget', g))
 
     # -- dialogs
@@ -1291,7 +1425,8 @@ class App:
         keep = tk.IntVar(value=self.conf['keep']); months = tk.IntVar(value=self.conf['months'])
         folder = tk.StringVar(value=self.conf['folder']); hk = tk.StringVar(value=self.conf['hotkey'])
         pack = tk.BooleanVar(value=self.conf['pack']); tray = tk.BooleanVar(value=self.conf['tray'])
-        theme = tk.StringVar(value=THEMES[self.conf['theme']]); names = tk.StringVar(value=self.conf['names'])
+        theme = tk.StringVar(value=tr(THEMES[self.conf['theme']])); names = tk.StringVar(value=self.conf['names'])
+        lang = tk.StringVar(value=LANGS[self.conf['lang']])
         self.stop_hotkey()  # otherwise the current combination never reaches this window
         w.bind('<Destroy>', lambda e: e.widget is w and self.start_hotkey())
         kf = ttk.Frame(f)
@@ -1332,19 +1467,20 @@ class App:
         rows = [('Stände je Spiel (markierte zählen nicht):', ttk.Spinbox(f, from_=1, to=500, textvariable=keep, width=8)),
                 ('Abstand in Ingame-Monaten (0 = jede Speicherung):', ttk.Spinbox(f, from_=0, to=24, textvariable=months, width=8)),
                 ('Tastenkombination zum markierten Sichern:', kf),
-                ('Darstellung:', ttk.Combobox(f, values=list(THEMES.values()), textvariable=theme, state='readonly', width=14)),
+                ('Darstellung:', ttk.Combobox(f, values=[tr(v) for v in THEMES.values()], textvariable=theme, state='readonly', width=14)),
+                ('Sprache / Language:', ttk.Combobox(f, values=list(LANGS.values()), textvariable=lang, state='readonly', width=18)),
                 ('Auch sichern, wenn der Dateiname enthält (Komma trennt):', ttk.Entry(f, textvariable=names, width=30))]
         for i, (t, wid) in enumerate(rows):
             ttk.Label(f, text=t).grid(row=i, column=0, sticky='w', pady=3); wid.grid(row=i, column=1, sticky='w', pady=3)
-        pf.grid(row=5, column=0, columnspan=2, sticky='w', pady=(8, 3))
+        pf.grid(row=6, column=0, columnspan=2, sticky='w', pady=(8, 3))
         ttk.Checkbutton(f, text='Beim Schliessen und Minimieren neben der Uhr weiterlaufen', variable=tray) \
-            .grid(row=6, column=0, columnspan=2, sticky='w', pady=3)
-        ttk.Label(f, text='Backup-Ordner:').grid(row=7, column=0, sticky='w', pady=(8, 3))
-        fr = ttk.Frame(f); fr.grid(row=8, column=0, columnspan=2, sticky='we')
+            .grid(row=7, column=0, columnspan=2, sticky='w', pady=3)
+        ttk.Label(f, text='Backup-Ordner:').grid(row=8, column=0, sticky='w', pady=(8, 3))
+        fr = ttk.Frame(f); fr.grid(row=9, column=0, columnspan=2, sticky='we')
         ttk.Entry(fr, textvariable=folder, width=60).pack(side='left')
         ttk.Button(fr, text='…', width=3, command=lambda: folder.set(filedialog.askdirectory(initialdir=folder.get()) or folder.get())).pack(side='left', padx=4)
         ttk.Label(f, text='Tipp: Den Ordner nicht in OneDrive legen.', style='Muted.TLabel') \
-            .grid(row=9, column=0, columnspan=2, sticky='w', pady=(4, 0))
+            .grid(row=10, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
         def ok():
             try:
@@ -1353,14 +1489,18 @@ class App:
                 return messagebox.showerror(APP, 'Bitte ganze Zahlen eingeben.', parent=w)
             if k < 1 or m < 0:
                 return messagebox.showerror(APP, 'Mindestens 1 Stand, Abstand 0 oder mehr.', parent=w)
+            old_lang = self.conf['lang']
             self.conf = dict(self.conf, keep=k, months=m, folder=folder.get().strip() or DEFAULTS['folder'], hotkey=hk.get(),
                              pack=pack.get(), tray=tray.get(), names=names.get().strip(),
-                             theme=next(k for k, v in THEMES.items() if v == theme.get()))
+                             theme=next(k for k, v in THEMES.items() if tr(v) == theme.get()),
+                             lang=next(k for k, v in LANGS.items() if v == lang.get()))
             save_conf(self.conf)
+            if self.conf['lang'] != old_lang:
+                messagebox.showinfo(APP, tr('Die Sprache wechselt nach einem Neustart des Programms.'), parent=w)
             self.worker.jobs.put(('configure', dict(self.conf)))
             w.destroy()  # closing the window restarts the hotkey with the new combination
             self.apply_theme()
-        b = ttk.Frame(f); b.grid(row=10, column=0, columnspan=2, sticky='e', pady=(12, 0))
+        b = ttk.Frame(f); b.grid(row=11, column=0, columnspan=2, sticky='e', pady=(12, 0))
         ttk.Button(b, text='Abbrechen', command=w.destroy).pack(side='right')
         ttk.Button(b, text='Speichern', command=ok).pack(side='right', padx=6)
         self.style_window(w)
@@ -1466,6 +1606,13 @@ def selftest():
     assert hotkey_problem(0, 0x53) and hotkey_problem(0x4, 0x53) and not hotkey_problem(0, 0x78)
     assert not hotkey_problem(0x3, 0x53) and hotkey_problem(0x2, 0xBA)
     assert autostart_cmd().endswith('--minimized')
+    set_language('en')
+    assert tr('Löschen') == 'Delete' and tr('Fehler: {ex}', ex='x') == 'Error: x' and tr('unbekannt') == 'unbekannt'
+    assert hotkey_name(*parse_hotkey('Strg+Alt+S')) == 'Ctrl+Alt+S' and parse_hotkey('Ctrl+Alt+S') == parse_hotkey('Strg+Alt+S')
+    assert fmt_size(1.26e9) == '1.3 GB'
+    for k, v in EN.items():  # placeholders must match
+        assert sorted(re.findall(r'\{(\w+)\}', k)) == sorted(re.findall(r'\{(\w+)\}', v)), k
+    set_language('de')
     assert process_running(os.path.basename(sys.executable)) and not process_running('gibt-es-nicht.exe')
     assert game_running() in (True, False) and isinstance(installed_version(), str)
     print('Selbsttest ok')

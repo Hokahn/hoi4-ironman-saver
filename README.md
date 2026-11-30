@@ -1,67 +1,101 @@
-# HOI4 Ironman Saver
+# HOI4 Ironman Saver – automatic Ironman save backup and restore for Hearts of Iron IV
 
-Sichert die Ironman-Spielstände von Hearts of Iron IV automatisch, zeigt sie übersichtlich an und lädt einen älteren Stand mit einem Klick.
+**A free Windows tool that backs up your Hearts of Iron IV (HOI4) Ironman saves automatically** and lets you browse and restore any earlier state with one click. It is an *Ironman autosave manager* for people who want a safety net after a crash, a corrupted save, or a bad decision, without leaving Ironman mode. English and German user interface (follows your Windows language, switchable in the settings), light and dark theme.
 
-**Download:** `HOI4IronmanSaver.exe` unter *Releases*, in einen eigenen Ordner legen und starten. Windows SmartScreen warnt eventuell, weil die Datei nicht signiert ist: „Weitere Informationen“ → „Trotzdem ausführen“.
+![HOI4 Ironman Saver main window in dark mode: the list of Ironman games on the left, the saves of the selected game with an ingame timeline, notes and star marks on the right](docs/main-window.png)
 
-## Benutzung
+## Features
 
-1. `HOI4IronmanSaver.exe` starten, **bevor** du HOI4 spielst. Einfacher: Haken bei **Mit Windows starten** setzen, dann läuft es ab der Anmeldung unauffällig mit, als Symbol neben der Uhr.
-2. Links stehen deine Ironman-Spiele, ein Ordner pro Spiel, mit Land, neuestem Stand, wann zuletzt gespeichert wurde und der Spielversion. Das zuletzt gespielte Spiel steht oben. Bei jedem Stand steht auch, wann (Datum und Uhrzeit) HOI4 ihn erstellt hat. Rechts die Stände des gewählten Spiels, oben als Zeitleiste über die Ingame-Jahre.
-3. Stand auswählen, dann **Laden + starten** (oder Doppelklick). HOI4 muss dafür beendet sein. Der aktuelle Stand wird vorher noch gesichert.
-4. **Strg+Alt+S** (auch mitten im Spiel): Der zuletzt gespeicherte Ironman-Stand wird kopiert und mit ★ markiert. Ein Ton und eine Windows-Benachrichtigung bestätigen es.
+- **Automatic backups** of every Ironman game, one folder per game, at the interval you choose (default: every ingame month). Keeps the newest *N* saves (default 20).
+- **Browse visually:** games on the left, saves on the right with ingame date, real creation time, note, game version and size, plus a **timeline** over the ingame years.
+- **One-click restore:** select a save, press *Load + start*. The current state is backed up first.
+- **Hotkey (Ctrl+Alt+S, changeable):** copies the latest Ironman save and marks it with ★. Marked saves are never deleted automatically.
+- **Notes and search** per save, for example "before Barbarossa".
+- **Game version check:** warns with ⚠ when a save was made with another HOI4 version and explains how to select the matching version in Steam (Betas tab).
+- **Packed backups:** about 7× smaller (56 MB → 7 MB).
+- **Light on resources:** while HOI4 is not running it only checks once a minute.
+- **Runs in the tray** next to the clock, optional *Start with Windows*.
+- **Archive or remove** finished games, deleted backups go to the recycle bin.
+- **Robust detection:** recognises Ironman saves by their header (binary and text format) and by file name, skips temporary `_temp` saves, and keeps working if Paradox changes the format.
 
-Weitere Knöpfe:
+![Settings: saves per game, interval in ingame months, hotkey, appearance, language, packing and backup folder](docs/settings.png)
 
-- **★ Markieren**: Markierte Stände werden nie automatisch gelöscht.
-- **Notiz …**: Kurzer Text pro Stand, etwa „vor Barbarossa“. Die Suche findet auch Notizen.
-- **Löschen**: Verschiebt einen Stand in den Papierkorb.
-- **Archivieren**: Blendet ein fertiges Spiel aus („Archivierte zeigen“ holt es zurück).
-- **Spiel entfernen**: Alle Stände eines Spiels kommen in den Papierkorb. Der Spielstand im Spielordner bleibt. Spielst du das Spiel wieder, wird es wieder gesichert.
-- **☾ / ☀**: Dunkle oder helle Darstellung.
+## Download and install
 
-## So erkennt es Ironman-Stände
+1. Open **[Releases](../../releases/latest)** and download `HOI4IronmanSaver.exe`. Put it in a folder of its own and start it. Windows SmartScreen may warn because the file is not signed: click *More information → Run anyway*.
+2. Start it **before** you play HOI4. Easier: tick **Start with Windows**, then it runs quietly in the tray from login on.
+3. Play. Your Ironman games appear in the list as soon as they are saved.
 
-1. An der Ironman-Kennung in der Datei, im Binär- und im Textformat (Spieleinstellung „Speicherformat“).
-2. Am Dateinamen: Jeder Spielstand, dessen Name eines der Stichworte aus den Einstellungen enthält (Standard: „ironman“), wird ebenfalls gesichert.
-3. Ändert Paradox das Dateiformat so stark, dass Datum und Land nicht mehr lesbar sind, wird ein passend benannter Stand trotzdem gesichert, dann bei jeder Speicherung und benannt nach der echten Uhrzeit.
+No installer, no account, no internet connection. It needs Windows 10 or 11.
 
-## Spielversion
+## How to use it
 
-Ironman-Stände lassen sich meist nur mit der HOI4-Version laden, mit der sie gespeichert wurden. Das Programm liest die installierte Version und zeigt ⚠ bei Ständen aus einer anderen Version. Beim Laden erklärt es, wie man in Steam die passende alte Version wählt (Bibliothek → Rechtsklick auf Hearts of Iron IV → Eigenschaften → Betas).
+1. The left list shows your Ironman games with country, latest save, when it was last saved and the game version. The most recently played game is on top.
+2. Select a game, then a save on the right. Press **Load + start** (or double-click). HOI4 has to be closed for this.
+3. **Ctrl+Alt+S** (also during the game) copies the latest Ironman save and marks it with ★. A sound and a Windows notification confirm it.
 
-## Einstellungen
+Buttons: **★ Mark** (never deleted automatically), **Note …**, **Delete** (recycle bin), **Archive** (hides a finished game; *Show archived* brings it back), **Remove game** (all backups to the recycle bin, the game save stays), **Folder**.
 
-| Einstellung | Standard |
+## How Ironman saves are detected
+
+1. By the Ironman flag in the file, in the binary and the text save format.
+2. By file name: every save whose name contains one of the keywords in the settings (default `ironman`) is backed up too.
+3. If Paradox changes the format so much that date and country cannot be read any more, a matching file is still backed up, named after the real time.
+
+## Game version
+
+Ironman saves usually load only in the HOI4 version they were saved with. The program reads the installed version and shows ⚠ for saves from another version. When you load one, it explains how to choose the matching older version in Steam (Library → right-click *Hearts of Iron IV* → Properties → Betas).
+
+## Settings
+
+| Setting | Default |
 |---|---|
-| Stände je Spiel (markierte zählen nicht) | 20 |
-| Abstand in Ingame-Monaten (0 = jede Speicherung) | 1 |
-| Tastenkombination: „Ändern …“ klicken und die gewünschten Tasten drücken | Strg+Alt+S |
-| Darstellung: wie Windows, hell oder dunkel | wie Windows |
-| Auch sichern, wenn der Dateiname enthält (mehrere mit Komma) | ironman |
-| Neue Stände gepackt speichern | an |
-| Beim Schliessen und Minimieren neben der Uhr weiterlaufen | an |
-| Backup-Ordner | `C:\Users\<Name>\HOI4 Ironman Backups` |
+| Saves per game (marked ones do not count) | 20 |
+| Interval in ingame months (0 = every save) | 1 |
+| Hotkey: click *Change …* and press the keys | Ctrl+Alt+S |
+| Appearance: like Windows, light or dark | like Windows |
+| Language: automatic, Deutsch, English (applies after a restart) | automatic |
+| Also back up if the file name contains (comma separated) | ironman |
+| Store new saves packed | on |
+| Keep running next to the clock when closed | on |
+| Backup folder | `C:\Users\<name>\HOI4 Ironman Backups` |
 
-Gepackt ist ein Stand etwa 7-mal kleiner (56 MB → 7 MB), Packen und Entpacken dauern unter einer Sekunde. Mit **Bestehende jetzt packen** werden Stände aus älteren Versionen nachträglich gepackt. Unten im Fenster steht, wie viel Platz alle Backups belegen.
+## Good to know
 
-## Gut zu wissen
+- Watched folders: `Documents\Paradox Interactive\Hearts of Iron IV\save games` and the Steam Cloud folders. Only Ironman saves are backed up.
+- The program can only back up what HOI4 writes to disk. In Ironman that is the autosave (set the interval in the game under *Settings → Autosave*, **monthly** matches the default) and the save on exit. The hotkey also copies the last written save, not the exact moment on screen.
+- If you continue an older save after loading, the new timeline is backed up from its first save on.
+- With Steam Cloud saves, Steam may ask about a conflict at startup. Choose the **local** files.
+- In fullscreen, Windows often shows notifications only after the game (Focus Assist). The sound plays immediately.
+- Only one copy runs. A second start brings the window to the front. Quit: right-click the tray icon → *Quit*.
+- Settings live in `%APPDATA%\HOI4IronmanSaver\einstellungen.json`.
 
-- Erkannt werden Ironman-Stände im Binär- und im Textformat (Spieleinstellung „Speicherformat“). Überwacht werden `Dokumente\Paradox Interactive\Hearts of Iron IV\save games` und die Steam-Cloud-Ordner. Nur Ironman-Stände werden gesichert.
-- Im Hintergrund schont es Ressourcen: Solange HOI4 nicht läuft, schaut es nur einmal pro Minute nach, ob das Spiel gestartet wurde. Erst dann überwacht es die Spielstände, und nach dem Beenden noch 2–3 Minuten weiter, damit auch der Stand beim Beenden gesichert wird. Unten rechts im Fenster steht, ob es gerade ruht oder überwacht.
-- Das Programm kann nur sichern, was HOI4 auf die Festplatte schreibt. Bei Ironman ist das die automatische Speicherung (Intervall im Spiel unter *Einstellungen → Autosave*) und das Speichern beim Beenden. Stell das Autosave im Spiel auf **monatlich**, damit „1 Ingame-Monat“ greift. Auch die Tastenkombination sichert den zuletzt geschriebenen Stand, nicht den Moment auf dem Bildschirm.
-- Wird nach dem Laden ein älterer Stand weitergespielt, sichert das Programm die neue Linie ab der ersten Speicherung mit.
-- Bei Cloud-Spielständen kann Steam beim Start nach einem Konflikt fragen. Wähle dann die **lokalen** Dateien.
-- Im Vollbild zeigt Windows Benachrichtigungen oft erst nach dem Spiel (Fokus-Assistent). Der Ton kommt trotzdem sofort.
-- Buchstaben und Zahlen gehen als Tastenkombination nur zusammen mit Strg, Alt oder Win, F-Tasten auch allein. Ist eine Kombination schon belegt, meldet sich das Programm.
-- Das Programm läuft nur einmal. Ein zweiter Start holt das Fenster nach vorne. Beenden: Rechtsklick auf das Symbol neben der Uhr → Beenden.
-- Wird die .exe verschoben, passt sich der Autostart beim nächsten Start selbst an.
-- Die Einstellungen liegen in `%APPDATA%\HOI4IronmanSaver\einstellungen.json`.
+## Frequently asked questions
 
-## Aus dem Quellcode
+**Is there an Ironman autosave or backup tool for Hearts of Iron IV?**
+Yes, this one. HOI4 Ironman mode allows only one save per game; this tool keeps a history of it.
 
-Python 3.10+ genügt, es werden keine Zusatzpakete gebraucht: Doppelklick auf `IronmanSaver.pyw`. Selbsttest: `python IronmanSaver.pyw --test`. Die .exe baust du mit `build_exe.bat`.
+**Does it work with Steam Cloud and OneDrive?**
+It watches both the Documents folder (also when moved to OneDrive) and the Steam Cloud folders. Keep the *backup* folder out of OneDrive.
 
-## Lizenz
+**Does it change the game?**
+No. It never edits the game or its files, it only copies save files. Restoring an old backup is your own decision; whether that fits your idea of Ironman is up to you.
 
-[MIT](LICENSE). Hearts of Iron IV ist eine Marke von Paradox Interactive; dieses Programm ist ein inoffizielles Fan-Werkzeug.
+**Will it work after a HOI4 update?**
+Saves from older versions are listed with a ⚠ warning. If Paradox changes the save format, the detection falls back to the file name.
+
+**Is it safe? Is it open source?**
+Yes. It is a single Python file under the MIT license, with no dependencies, no network access and no data collection.
+
+**Does it work on Linux or Mac?**
+No, Windows only.
+
+## Run from source
+
+Python 3.10+ is enough, no extra packages: double-click `IronmanSaver.pyw`. Self-test: `python IronmanSaver.pyw --test`. Build the .exe with `build_exe.bat`.
+
+## License
+
+[MIT](LICENSE). Hearts of Iron IV is a trademark of Paradox Interactive; this is an unofficial fan tool.
+
+<sub>Keywords: HOI4 Ironman autosave, Hearts of Iron 4 save backup, HOI4 save manager, Hearts of Iron IV Ironman backup, HOI4 restore save, HOI4 save game tool, HOI4 hotkey save, Windows tool, Steam, Paradox Interactive.</sub>
