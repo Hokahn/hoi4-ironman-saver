@@ -2,7 +2,7 @@
 
 **A free Windows tool that backs up your Hearts of Iron IV (HOI4) saves automatically and lets you browse and restore any earlier state with one click.** It was built for **Ironman games**, where HOI4 allows only a single save per game, and it works for normal saves too. Every save is listed with its ingame date, game version, **active mods** and DLC set. English and German user interface (follows your Windows language), light and dark theme.
 
-![HOI4 Savegame Manager main window in dark mode: the list of games on the left, the saves of "Ironman TNO Germany" with ingame timeline, notes, star marks, game version, mods and DLC set on the right](docs/main-window.png)
+![HOI4 Savegame Manager main window in dark mode: the list of games on the left, the saves of "Ironman TNO Germany" with ingame timeline, notes, star marks and game version on the right. The game list shows mods and DLC set per game](docs/main-window.png)
 
 ## ★ Ironman support
 
@@ -16,7 +16,7 @@
 
 - **Automatic backups** at the interval you choose (default: every ingame month), newest *N* saves kept (default 20).
 - **Back up all saves (option):** also normal, non-Ironman saves, grouped by country so the list stays tidy.
-- **Mods and DLCs per save:** the *Mods* column shows the mods a save was played with. The *DLCs* column shows the DLC set stored in the save and marks ⚠ where it differs from the newest save of that game.
+- **Mods and DLCs per game:** the game list shows the mods (name or count) and the DLC set of the newest save. The **Mods tab** lists every mod of the selected save in a searchable list (also with 50+ mods), compares it with the active launcher playset and copies the list to the clipboard. In the saves table, *Differences* marks ⚠ any save whose mods or DLC set differ from the newest one.
 - **Warning on load:** if the mods active in the Paradox launcher differ from the mods of the save, you are told which playset to choose.
 - **Game version check:** ⚠ when a save was made with another HOI4 version, with a hint how to select the matching version in Steam (Betas tab).
 - **Browse visually:** games on the left, saves on the right with a **timeline** over the ingame years, real creation time, note and size.
@@ -24,6 +24,8 @@
 - **Packed backups:** about 7× smaller (56 MB → 7 MB). Large mod saves (for example 170 MB) benefit most.
 - **Light on resources:** while HOI4 is not running it only checks once a minute. Runs in the tray, optional *Start with Windows*.
 - **Archive or remove** finished games, deleted backups go to the recycle bin.
+
+![The Mods tab: numbered, filterable list of all mods of a save, with a comparison against the Paradox launcher playset](docs/mods-tab.png)
 
 ![Settings: saves per game, interval in ingame months, hotkey, appearance, language, back up all saves, packing and backup folder](docs/settings.png)
 

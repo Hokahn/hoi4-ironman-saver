@@ -76,6 +76,13 @@ EN = {  # German source text -> English (German is the source language, texts ar
     'Im Paradox-Launcher das passende Playset wählen, sonst lässt er sich evtl. nicht laden.\n\n':
         'Mods: this save was played with: {saved}\nActive in the launcher: {active}\n'
         'Choose the matching playset in the Paradox launcher, otherwise it may not load.\n\n',
+    'Unterschiede': 'Differences', '{n} Mods': '{n} mods', 'und {n} weitere': 'and {n} more', 'Liste kopieren': 'Copy list',
+    'Mods von {when}: {n}': 'Mods of {when}: {n}', 'Keine Mods': 'No mods',
+    'Mods unbekannt (binäres Speicherformat)': 'Mods unknown (binary save format)',
+    'Launcher-Playset unbekannt.': 'Launcher playset unknown.',
+    'Fehlt im Launcher: {names}': 'Missing in the launcher: {names}',
+    'Zusätzlich im Launcher: {names}': 'Extra in the launcher: {names}',
+    'Das Launcher-Playset stimmt mit diesem Stand überein.': 'The launcher playset matches this save.',
     'Die Sprache wechselt nach einem Neustart des Programms.': 'The language changes after the program is restarted.',
     # hotkey problems and errors
     'Diese Taste geht leider nicht. Bitte einen Buchstaben, eine Zahl oder F1–F24 verwenden.':
@@ -303,6 +310,17 @@ def active_mods(dirs):
         except (OSError, ValueError, AttributeError):
             continue
     return None
+
+
+def mods_label(info):
+    """Short text for the game list: '' = unknown (binary save), '–' = no mods, name or 'N mods'."""
+    if info is None or info.dlcs is None:
+        return ''
+    return '–' if not info.mods else info.mods[0] if len(info.mods) == 1 else tr('{n} Mods', n=len(info.mods))
+
+
+def short_list(names, limit=5):
+    return ', '.join(names[:limit]) + (' ' + tr('und {n} weitere', n=len(names) - limit) if len(names) > limit else '')
 
 
 def installed_version():
@@ -999,7 +1017,7 @@ class App:
 
         r = self.root = tk.Tk()
         r.title(APP)
-        r.geometry('1360x700')
+        r.geometry('1560x700')
         r.minsize(1100, 480)
         try:
             r.iconbitmap(default=sys.executable if getattr(sys, 'frozen', False)
@@ -1023,11 +1041,12 @@ class App:
 
         pane = ttk.PanedWindow(r, orient='horizontal'); pane.pack(fill='both', expand=True, padx=8, pady=8)
 
-        left = ttk.Frame(pane); pane.add(left, weight=2)
+        left = ttk.Frame(pane); pane.add(left, weight=4)
         ttk.Label(left, text='Spiele', font=('Segoe UI', 11, 'bold')).pack(anchor='w')
-        self.games = ttk.Treeview(left, columns=('land', 'stand', 'zeit', 'ver', 'n'), selectmode='browse')
+        self.games = ttk.Treeview(left, columns=('land', 'stand', 'zeit', 'ver', 'mods', 'dlc', 'n'), selectmode='browse')
         for c, t, w in (('#0', 'Spiel', 165), ('land', 'Land', 62), ('stand', 'Neuester Stand', 105),
-                        ('zeit', 'Zuletzt gespeichert', 118), ('ver', 'Spielversion', 112), ('n', 'Stände', 45)):
+                        ('zeit', 'Zuletzt gespeichert', 118), ('ver', 'Spielversion', 112), ('mods', 'Mods', 100),
+                        ('dlc', 'DLCs', 52), ('n', 'Stände', 45)):
             self.games.heading(c, text=t, anchor='w')
             self.games.column(c, width=w, minwidth=30, anchor='w', stretch=True)  # all shrink together in a small window
         self.games.pack(fill='both', expand=True)
@@ -1051,23 +1070,38 @@ class App:
         self.title.pack(side='left')  # packed last: if space is short, the title gets cut, not the search
         self.warn = ttk.Label(right, style='Warn.TLabel'); self.warn.pack(anchor='w')
 
-        self.line = tk.Canvas(right, height=74, highlightthickness=1)
+        self.nb = ttk.Notebook(right); self.nb.pack(fill='both', expand=True, pady=(6, 0))
+        savesf, modsf = ttk.Frame(self.nb), ttk.Frame(self.nb)
+        self.nb.add(savesf, text='Stände'); self.nb.add(modsf, text='Mods')
+        mb = ttk.Frame(modsf); mb.pack(fill='x', pady=(8, 4))
+        self.mods_head = ttk.Label(mb, font=('Segoe UI', 10, 'bold')); self.mods_head.pack(side='left')
+        ttk.Button(mb, text='Liste kopieren', command=self.copy_mods).pack(side='right')
+        self.mod_filter = tk.StringVar(); self.mod_filter.trace_add('write', lambda *a: self.fill_mods())
+        ttk.Entry(mb, textvariable=self.mod_filter, width=22).pack(side='right', padx=6)
+        ttk.Label(mb, text='Filter:').pack(side='right')
+        self.mods_diff = ttk.Label(modsf, wraplength=900, justify='left'); self.mods_diff.pack(side='bottom', anchor='w', pady=(6, 0))
+        self.modlist = ttk.Treeview(modsf, columns=('nr', 'name'), show='headings', selectmode='browse')
+        self.modlist.heading('nr', text='#', anchor='w'); self.modlist.heading('name', text='Mod', anchor='w')
+        self.modlist.column('nr', width=44, minwidth=44, stretch=False); self.modlist.column('name', width=500, anchor='w')
+        self.modlist.pack(fill='both', expand=True)
+
+        self.line = tk.Canvas(savesf, height=74, highlightthickness=1)
         self.line.pack(fill='x', pady=(6, 6))
         self.line.bind('<Button-1>', self.timeline_click)
         self.line.bind('<Configure>', lambda e: self.draw_timeline())
 
-        self.saves = ttk.Treeview(right, columns=('mark', 'datum', 'notiz', 'zeit', 'ver', 'mods', 'dlc', 'mb'), show='headings',
+        self.saves = ttk.Treeview(savesf, columns=('mark', 'datum', 'notiz', 'zeit', 'ver', 'chg', 'mb'), show='headings',
                                   selectmode='browse')
         for c, t, w in (('mark', '★', 28), ('datum', 'Ingame-Datum', 118), ('notiz', 'Notiz', 140),
-                        ('zeit', 'Erstellt am', 118), ('ver', 'Spielversion', 125), ('mods', 'Mods', 210), ('dlc', 'DLCs', 60),
+                        ('zeit', 'Erstellt am', 118), ('ver', 'Spielversion', 140), ('chg', 'Unterschiede', 120),
                         ('mb', 'Grösse', 58)):
             self.saves.heading(c, text=t, anchor='w')
             self.saves.column(c, width=w, minwidth=w if c != 'notiz' else 60, anchor='w', stretch=c == 'notiz')
         self.saves.pack(fill='both', expand=True)
-        self.saves.bind('<<TreeviewSelect>>', lambda e: self.draw_timeline())
+        self.saves.bind('<<TreeviewSelect>>', lambda e: (self.draw_timeline(), self.fill_mods()))
         self.saves.bind('<Double-1>', lambda e: self.load(True))
 
-        btn = ttk.Frame(right); btn.pack(side='bottom', fill='x', pady=(6, 0), before=self.saves)
+        btn = ttk.Frame(savesf); btn.pack(side='bottom', fill='x', pady=(6, 0), before=self.saves)
         ttk.Button(btn, text='▶  Laden + starten', command=lambda: self.load(True)).pack(side='left')
         ttk.Button(btn, text='Nur laden', command=lambda: self.load(False)).pack(side='left', padx=6)
         ttk.Button(btn, text='★ Markieren', command=self.toggle_mark).pack(side='left')
@@ -1122,6 +1156,9 @@ class App:
                 st.configure(w, fieldbackground=c['field'], foreground=c['fg'], background=c['button'])
             st.map('TCombobox', fieldbackground=[('readonly', c['field'])], foreground=[('readonly', c['fg'])])
             st.configure('Muted.TLabel', foreground=c['muted'])
+            st.configure('TNotebook', background=c['bg'], bordercolor=c['border'])
+            st.configure('TNotebook.Tab', background=c['button'], foreground=c['fg'], padding=(12, 3))
+            st.map('TNotebook.Tab', background=[('selected', c['select'])], foreground=[('selected', 'white')])
             self.root.configure(bg=c['bg'])
         else:
             c = self.c = LIGHT
@@ -1253,7 +1290,8 @@ class App:
                               tags=('archived',) if archived else (),
                               values=(newest.country if newest else '', fmt_date(newest.date) if newest else '',
                                       fmt_time(last) if bs else '',
-                                      ('⚠ ' if old else '') + fmt_version(newest.version) if newest else '', len(bs)))
+                                      ('⚠ ' if old else '') + fmt_version(newest.version) if newest else '',
+                                      mods_label(newest), newest.dlcs if newest and newest.dlcs is not None else '', len(bs)))
         self.space.config(text=f'Backups: {fmt_size(total)}')
         kids = self.games.get_children()
         keep = sel[0] if sel and sel[0] in kids else (kids[0] if kids else None)
@@ -1296,20 +1334,64 @@ class App:
         sel = self.saves.selection()
         self.saves.delete(*self.saves.get_children())
         shown = self.visible()
-        ref = next((b.info.dlcs for b in shown if b.info and b.info.dlcs is not None), None)  # newest save's DLC set
+        ref = next((b.info for b in self.backups if b.info and b.info.dlcs is not None), None)  # newest save: mods and DLCs of the game
         for b in shown:
             old = bool(b.info and version_mismatch(b.info.version, self.installed))
+            diff = []
+            if ref and b.info and b.info.dlcs is not None:
+                if set(b.info.mods) != set(ref.mods):
+                    diff.append('Mods')
+                if b.info.dlcs != ref.dlcs:
+                    diff.append('DLC')
             tags = ('marked',) if b.marked else ()
             self.saves.insert('', 'end', iid=b.path, tags=tags,
                               values=('★' if b.marked else '', fmt_date(b.info.date if b.info else None), self.note_of(b),
                                       fmt_time(b.mtime),
                                       ('⚠ ' if old else '') + (fmt_version(b.info.version) if b.info else '?'),
-                                      ', '.join(b.info.mods) if b.info else '',
-                                      (('⚠ ' if b.info.dlcs != ref else '') + str(b.info.dlcs)) if b.info and b.info.dlcs is not None else '',
-                                      fmt_size(b.size)))
+                                      '⚠ ' + ', '.join(diff) if diff else '', fmt_size(b.size)))
         if sel and self.saves.exists(sel[0]):
             self.saves.selection_set(sel[0])
         self.draw_timeline()
+        self.fill_mods()
+
+    def current_info(self):
+        """Info of the selected save, else of the newest save of the game."""
+        sel = self.saves.selection()
+        b = next((x for x in self.backups if sel and x.path == sel[0]), None) or next((x for x in self.backups if x.info), None)
+        return b.info if b else None
+
+    def fill_mods(self):
+        info = self.current_info()
+        self.modlist.delete(*self.modlist.get_children())
+        mods = list(info.mods) if info else []
+        q = self.mod_filter.get().strip().lower()
+        for i, m in enumerate(mods, 1):
+            if q in m.lower():
+                self.modlist.insert('', 'end', values=(i, m))
+        if not info:
+            head = ''
+        elif info.dlcs is None:
+            head = tr('Mods unbekannt (binäres Speicherformat)')
+        else:
+            head = tr('Mods von {when}: {n}', when=fmt_date(info.date), n=len(mods)) if mods else tr('Keine Mods')
+        self.mods_head.config(text=head)
+        active = active_mods(self.worker.dirs)
+        if not info or info.dlcs is None:
+            text = ''
+        elif active is None:
+            text = tr('Launcher-Playset unbekannt.')
+        else:
+            missing, extra = [m for m in mods if m not in active], [m for m in active if m not in mods]
+            text = '\n'.join(
+                ([tr('Fehlt im Launcher: {names}', names=short_list(missing))] if missing else []) +
+                ([tr('Zusätzlich im Launcher: {names}', names=short_list(extra))] if extra else [])) \
+                or tr('Das Launcher-Playset stimmt mit diesem Stand überein.')
+        self.mods_diff.config(text=text)
+
+    def copy_mods(self):
+        info = self.current_info()
+        if info and info.mods:
+            self.root.clipboard_clear(); self.root.clipboard_append('\n'.join(info.mods))
 
     # -- timeline: every backup as a dot along the ingame years
     @staticmethod
@@ -1678,6 +1760,9 @@ def selftest():
         st = Store(os.path.join(t, 'bk'), 5, False)
         g = st.folder_for(os.path.join(sd, 'PRC_1944_07_18_05.hoi4'), 'Normal saves - PRC')
         assert os.path.basename(g) == 'Normal saves - PRC' and Store.source(g).endswith('Normal saves - PRC (restored).hoi4')
+    assert mods_label(None) == '' and mods_label(Info('A', (1, 1, 1, 1), True, '', (), None)) == ''
+    assert mods_label(Info('A', (1, 1, 1, 1), True, '', (), 5)) == '–' and mods_label(Info('A', (1, 1, 1, 1), True, '', ('X',), 5)) == 'X'
+    assert short_list(['a'] * 7) == 'a, a, a, a, a and 2 more' or LANG == 'de'
     assert process_running(os.path.basename(sys.executable)) and not process_running('gibt-es-nicht.exe')
     assert game_running() in (True, False) and isinstance(installed_version(), str)
     print('Selbsttest ok')
