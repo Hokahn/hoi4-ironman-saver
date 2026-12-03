@@ -34,7 +34,7 @@ You need Windows 10 or 11. The program needs no installer, no account and no int
 
 1. The left list shows your games with country, latest save, save time, game version, mods and DLC set. The game you played last is on top.
 2. Select a game. The Saves tab shows its saves with a timeline over the ingame years. The Mods tab shows the mods.
-3. Select a save and press Load + start (or double-click). Close HOI4 first.
+3. Select a save and press Load + start (or double-click). HOI4 may stay open if you are in the main menu. Then load the save from the game menu. In a running game, HOI4 would overwrite it again.
 4. Press Ctrl+Alt+S during the game to back up and mark the latest save. A sound and a Windows notification confirm it.
 
 Other buttons: Mark, Note (a short text such as "before Barbarossa"), Delete (to the recycle bin), Archive (hides a finished game), Remove game (all backups to the recycle bin, the game save stays) and Folder.

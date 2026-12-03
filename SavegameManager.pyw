@@ -89,8 +89,8 @@ EN = {  # German source text -> English (German is the source language, texts ar
         'This key does not work. Please use a letter, a number or F1–F24.',
     'Buchstaben, Zahlen und ähnliche Tasten brauchen zusätzlich Strg, Alt oder Win.':
         'Letters, numbers and similar keys also need Ctrl, Alt or Win.',
-    'HOI4 läuft noch. Bitte das Spiel zuerst beenden, sonst überschreibt es den Stand wieder.':
-        'HOI4 is still running. Please close the game first, otherwise it overwrites the state again.',
+    'HOI4 läuft: Nur im Hauptmenü laden. In einem laufenden Spiel überschreibt HOI4 den Stand wieder.\n\n':
+        'HOI4 is running: load only from the main menu. In a running game, HOI4 overwrites the save again.\n\n',
     'Prozessliste nicht lesbar': 'Process list not readable',
     # messages with placeholders
     'Konnte nicht in den Papierkorb verschieben: {path}': 'Could not move to the recycle bin: {path}',
@@ -768,8 +768,6 @@ class Worker(threading.Thread):
         self.ui.put(('refresh',))
 
     def restore(self, backup, start):
-        if game_running():
-            raise RuntimeError('HOI4 läuft noch. Bitte das Spiel zuerst beenden, sonst überschreibt es den Stand wieder.')
         target = Store.source(os.path.dirname(backup))
         if os.path.exists(target) and not os.path.splitext(target)[0].endswith(RESTORED):  # keep the current state too, in case loading was a mistake
             self.store.add(target, read_info(target))
@@ -781,7 +779,7 @@ class Worker(threading.Thread):
         info = read_info(backup)
         self.log(tr('Geladen: {name}  {when}', name=os.path.basename(target)[:-5], when=fmt_date(info.date if info else None)))
         self.ui.put(('refresh',))
-        if start:
+        if start and not game_running():
             self.start_game()
 
     def pack_all(self):
@@ -1473,7 +1471,10 @@ class App:
             question = tr('Mods: Dieser Stand wurde gespielt mit: {saved}\nAktiv im Launcher: {active}\n'
                           'Im Paradox-Launcher das passende Playset wählen, sonst lässt er sich evtl. nicht laden.\n\n',
                           saved=', '.join(info.mods) or tr('ohne Mods'), active=', '.join(active) or tr('ohne Mods')) + question
-        if messagebox.askyesno(APP, question, icon='warning' if old_version or mod_diff else 'question'):
+        running = game_running()
+        if running:  # the main menu cannot be detected, so say it instead of refusing
+            question = tr('HOI4 läuft: Nur im Hauptmenü laden. In einem laufenden Spiel überschreibt HOI4 den Stand wieder.\n\n') + question
+        if messagebox.askyesno(APP, question, icon='warning' if old_version or mod_diff or running else 'question'):
             self.worker.jobs.put(('restore', p, start))
 
     def toggle_mark(self):
